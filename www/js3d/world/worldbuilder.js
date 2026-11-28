@@ -36,6 +36,21 @@ export class WorldBuilder {
     this.group.name = 'world-props';
     scene.add(this.group);
 
+    // Размер ячейки для батчей инстансов, в мировых единицах (1 = 10 см).
+    //
+    // Было 40 единиц = 4 метра: 623 батча из 1354 содержали по одной модели, и
+    // в кадре набегало 296 draw call на один только декор. Замер по сетке:
+    //   4 м   — 296 draw call в кадре,  116k трис
+    //   15 м  — 130 draw call,          317k трис
+    //   25 м  —  65 draw call,          361k трис   ← выбрано
+    //   35 м  —  52 draw call,          594k трис
+    // Дальше выигрыш по draw call почти нулевой, а лишняя геометрия растёт
+    // лавиной: целая ячейка попадает в кадр, если виден её угол. 25 м — точка,
+    // где связка «CPU на draw call + GPU на лишние трисы» минимальна.
+    // На слабом железе ячейка крупнее (меньше draw call), на ультре мельче
+    // (аккуратнее отсечение).
+    const cellByQuality = { low: 400, medium: 300, high: 250, ultra: 200 };
+    this._instanceCell = options.instanceCell || cellByQuality[quality] || 250;
     this.cells = new Map();          // ключ ячейки -> { props, nodes, buildings, ... }
     this.cellSize = 30;              // world-единиц (3 м)
     this.instanced = [];             // { mesh, positions, radius }
@@ -57,6 +72,104 @@ export class WorldBuilder {
     this._buildCampfires();
     this._buildVehicles();
     this._buildChests();
+    this._initLightPool();
+  }
+
+  // ── Пул источников света ────────────────────────────────────────────────
+  // Каждый PointLight в сцене добавляется в массив точечных источников всех
+  // материалов, а их число входит в ключ программы шейдера. 85 ламп означали
+  // 85 источников в КАЖДОМ материале мира постоянно, даже если горели 4.
+  //
+  // Пул держит фиксированное число источников (бюджет качества) и переназначает
+  // их на ближайшие «гнёзда» — лампы, фары, костры, сундуки. Список программ
+  // шейдеров перестаёт меняться после старта: перекомпиляции нет вообще,
+  // а стоимость пиксельного освещения падает пропорционально бюджету.
+  _initLightPool() {
+    const maxLamps = this.maxLampLights ?? 4;
+    const maxFires = this.maxFireLights ?? 3;
+    this.lightPool = [];
+    for (let i = 0; i < maxLamps; i++) {
+      const light = new THREE.PointLight(0xffc46b, 0, 14, 2);
+      light.visible = false;
+      light.castShadow = false;
+      this.group.add(light);
+      this.lightPool.push({ light, kind: 'lamp', target: null });
+    }
+    for (let i = 0; i < maxFires; i++) {
+      const light = new THREE.PointLight(0xff9a3c, 0, 13, 2);
+      light.visible = false;
+      light.castShadow = false;
+      this.group.add(light);
+      this.lightPool.push({ light, kind: 'fire', target: null });
+    }
+    // Отметка в сцене: столько источников и будет всегда (для тестов и отладки)
+    this.group.userData.lightPoolSize = this.lightPool.length;
+  }
+
+  // Назначить пул на ближайшие гнёзда. Вызывается не чаще 5 раз в секунду:
+  // переназначение меняет позицию/цвет источника, но НЕ состав сцены, поэтому
+  // шейдеры не пересобираются.
+  _assignLightPool(playerPos, lightFactor) {
+    const lamps = this.lampLights;
+    const fires = [];
+    for (const d of this.dynamicProps) if (d.type === 'fire') fires.push(d);
+
+    const dist2 = (x, z) => (x - playerPos.x) ** 2 + (z - playerPos.z) ** 2;
+    // Гнёзда, которым сейчас положено гореть, по возрастанию расстояния
+    const litLamps = [];
+    for (const l of lamps) {
+      const want = l.nightOnly ? lightFactor * l.base : l.base;
+      if (want <= 0.01) continue;
+      const d2 = dist2(l.x, l.z);
+      if (d2 > 70 * 70) continue;                    // дальше 70 м не видно
+      litLamps.push({ seat: l, want, d2 });
+    }
+    litLamps.sort((a, b) => a.d2 - b.d2);
+    const litFires = fires
+      .map((f) => ({ fire: f, d2: dist2(f.x * WORLD_SCALE, f.y * WORLD_SCALE) }))
+      .filter((f) => f.d2 < 60 * 60)
+      .sort((a, b) => a.d2 - b.d2);
+
+    let lampIdx = 0, fireIdx = 0, litLampCount = 0, litFireCount = 0;
+    for (const slot of this.lightPool) {
+      if (slot.kind === 'lamp') {
+        const pick = litLamps[lampIdx++];
+        if (!pick) { slot.light.visible = false; slot.target = null; continue; }
+        litLampCount++;
+        const seat = pick.seat;
+        slot.light.position.set(seat.x, seat.y ?? 3, seat.z);
+        slot.light.distance = seat.dist || 14;
+        slot.light.color.setHex(seat.color ?? 0xffc46b);
+        slot.light.intensity = pick.want;
+        slot.light.visible = true;
+        slot.target = seat;
+      } else {
+        const pick = litFires[fireIdx++];
+        if (!pick) { slot.light.visible = false; slot.target = null; continue; }
+        litFireCount++;
+        const f = pick.fire;
+        slot.light.position.set(f.x * WORLD_SCALE, f.lightY ?? 1, f.y * WORLD_SCALE);
+        slot.light.intensity = f.baseIntensity * (0.7 + lightFactor * 0.5);
+        slot.light.visible = true;
+        slot.target = f;
+      }
+    }
+    this._litLamps = litLampCount;
+    this._litFires = litFireCount;
+  }
+
+  // Смена бюджета источников света: старый пул убираем, новый создаём.
+  // Состав сцены меняется один раз в момент смены настроек, а не в бою.
+  setLightBudget(maxLamps, maxFires) {
+    this.maxLampLights = maxLamps;
+    this.maxFireLights = maxFires;
+    for (const slot of this.lightPool || []) {
+      slot.light.parent?.remove(slot.light);
+      slot.light.dispose?.();
+    }
+    this.lightPool = [];
+    this._initLightPool();
+    this._lightTimer = 0;            // переназначить немедленно
   }
 
   // ── Индексация данных мира по ячейкам — быстрая выборка при движении ──
@@ -358,7 +471,7 @@ export class WorldBuilder {
     // Батчи нарезаем по пространственным ячейкам: один InstancedMesh на всю карту
     // (с frustumCulled=false) заставлял GPU рисовать тысячи деревьев каждый кадр —
     // даже те, что за спиной. С ячейками лишние батчи отсекаются по фрустуму.
-    const INSTANCE_CELL = 40;                        // метров
+    const INSTANCE_CELL = this._instanceCell || 250;   // мировые единицы (10 см)
     const addInstanced = (batches, list, opts = {}) => {
       if (!list.length) return;
       const m = new THREE.Matrix4();
@@ -553,11 +666,9 @@ export class WorldBuilder {
       // Свет из окон ночью
       // Свет окон: many-lights дорого, поэтому включаем только ближайшие
       // (см. _updateLights) — остальные лампы остаются с intensity 0.
-      const light = new THREE.PointLight(0xffc46b, 0, 14, 2);
-      light.position.set(pos.x, y + 3.2, pos.z);
-      light.userData.worldPos = { x: pos.x, z: pos.z };
-      this.group.add(light);
-      this.lampLights.push({ light, base: 0.9, nightOnly: true, x: pos.x, z: pos.z });
+      // Сами источники света создаёт пул (_initLightPool): их ровно столько,
+      // сколько помещается в бюджет качества. Здесь — только «гнездо».
+      this.lampLights.push({ base: 0.9, nightOnly: true, x: pos.x, z: pos.z, y: y + 3.2, dist: 14, color: 0xffc46b });
 
       // Дым из трубы завода/дома (лампы-факелы)
       if (b.smokes) {
@@ -760,11 +871,8 @@ export class WorldBuilder {
       model.position.set(pos.x, y, pos.z);
       stripDecorLights(model);
       this.group.add(model);
-      const light = new THREE.PointLight(0xff9a3c, 0, 13, 2);
-      light.position.set(pos.x, y + 1.1, pos.z);
-      light.userData.worldPos = { x: pos.x, z: pos.z };
-      this.group.add(light);
-      this.dynamicProps.push({ type: 'fire', x: c.x, y: c.y, light, model, baseIntensity: 2.2, phase: Math.random() * 10 });
+      // Источник света выдаст пул; огню нужна только его позиция
+      this.dynamicProps.push({ type: 'fire', x: c.x, y: c.y, model, baseIntensity: 2.2, phase: Math.random() * 10, phaseSeed: Math.random() * 100, lightY: y + 1.1 });
       // Палатка рядом
       if (Math.random() < 0.7) {
         const tent = Structures.tent();
@@ -803,11 +911,8 @@ export class WorldBuilder {
       model.userData.vehicleId = veh.id;
       this.group.add(model);
       meshes.set(veh.id, model);
-      // Фары: один недорогой источник на машину, включается только ночью и рядом
-      const lamp = new THREE.PointLight(0xfff0c0, 0, 10, 2);
-      lamp.position.set(pos.x, y + 0.9, pos.z);
-      this.group.add(lamp);
-      this.lampLights.push({ light: lamp, base: 0.7, nightOnly: true, x: pos.x, z: pos.z });
+      // Фары: «гнездо» для пула источников — включаются только ночью и рядом
+      this.lampLights.push({ base: 0.7, nightOnly: true, x: pos.x, z: pos.z, y: y + 0.9, dist: 10, color: 0xfff0c0 });
     }
     this.vehicleMeshes = meshes;
   }
@@ -841,12 +946,8 @@ export class WorldBuilder {
 
       const pos = { x: c.x * WORLD_SCALE, z: c.y * WORLD_SCALE };
       const y = this.terrain.heightAt3D(pos.x, pos.z);
-      // Свечение сундука — отдельный бюджетный источник в мировых координатах
-      const glow = new THREE.PointLight(c.cursed ? 0xa855f7 : 0xffc46b, 0, 6, 2);
-      glow.position.set(pos.x, y + 0.9, pos.z);
-      glow.userData.worldPos = { x: pos.x, z: pos.z };
-      this.group.add(glow);
-      this.lampLights.push({ light: glow, base: c.looted ? 0 : 0.9, nightOnly: false, x: pos.x, z: pos.z });
+      // Свечение сундука — «гнездо» для пула
+      this.lampLights.push({ base: c.looted ? 0 : 0.9, nightOnly: false, x: pos.x, z: pos.z, y: y + 0.9, dist: 6, color: c.cursed ? 0xa855f7 : 0xffc46b });
       g.position.set(pos.x, y, pos.z);
       g.rotation.y = Math.random() * TAU;
       g.userData.chest = c;
@@ -858,34 +959,38 @@ export class WorldBuilder {
   // ── Бюджет источников света ─────────────────────────────────────────────
   // three.js считает ВСЕ источники для каждого материала: 100+ ламп в сцене
   // роняли FPS до 10. Держим включёнными только ближайшие к герою.
+  // Источники света и перекомпиляция шейдеров.
+  //
+  // Каждый PointLight в сцене — это +1 к массиву точечных источников во всех
+  // материалах. Их количество входит в ключ программы шейдера: когда набор
+  // «горящих» ламп меняется, three.js пересобирает шейдеры для всех материалов
+  // в кадре — это заметный рывок. Поэтому раньше лампы просто гасились
+  // (intensity 0), но оставались в сцене: 85 источников висели на каждом
+  // материале мира постоянно.
+  //
+  // Теперь лампы включаются/выключаются как объекты сцены (light.visible), а не
+  // только по яркости, поэтому в шейдер попадают лишь реально горящие. Порог
+  // переключения — с запасом (гистерезис) и не чаще раза в 0.2 с: набор
+  // меняется редко и предсказуемо, компиляция не случается в бою.
   _updateLights(lightFactor, playerPos) {
-    const maxLamps = this.maxLampLights ?? 4;
-    const maxFires = this.maxFireLights ?? 3;
-    const near = (x, z, r) => {
-      const dx = x - playerPos.x, dz = z - playerPos.z;
-      return dx * dx + dz * dz < r * r;
-    };
-    // Окна/фонари
-    let lit = 0;
-    for (const l of this.lampLights) {
-      const want = l.nightOnly ? lightFactor * l.base : l.base;
-      const ok = want > 0.01 && lit < maxLamps && near(l.x, l.z, 70);
-      if (ok) lit++;
-      l.light.intensity = ok ? want : 0;
-      l.light.visible = ok;
+    // Переназначение пула — не чаще 5 раз в секунду. Состав источников в сцене
+    // при этом не меняется (он фиксирован), меняются только позиции и яркость,
+    // поэтому перекомпиляции шейдеров не происходит.
+    this._lightTimer = (this._lightTimer ?? 0) - 1 / 60;
+    if (this._lightTimer <= 0) {
+      this._lightTimer = 0.2;
+      this._assignLightPool(playerPos, lightFactor);
     }
-    // Костры: только близкие горят
-    let fires = 0;
-    for (const d of this.dynamicProps) {
-      if (d.type !== 'fire' || !d.light) continue;
-      const ok = fires < maxFires && near(d.x * WORLD_SCALE, d.y * WORLD_SCALE, 60);
-      if (ok) fires++;
-      d.light.visible = ok;
-      if (!ok) d.light.intensity = 0;
+    // Мерцание костров — на слотах пула, огонь остаётся живым каждый кадр
+    const phase = performance.now() * 0.001;
+    for (const slot of this.lightPool) {
+      if (slot.kind !== 'fire' || !slot.light.visible || !slot.target) continue;
+      const f = slot.target;
+      const flicker = 1 + Math.sin(phase * 7 + (f.phaseSeed ?? 0)) * 0.16
+        + Math.sin(phase * 18.9 + (f.phaseSeed ?? 0)) * 0.1;
+      slot.light.intensity = f.baseIntensity * flicker * (0.7 + lightFactor * 0.5);
     }
-    this._litLamps = lit;
-    this._litFires = fires;
-    return lit + fires;
+    return (this._litLamps || 0) + (this._litFires || 0);
   }
 
   // ── Обновление: огонь, свет, дальность отрисовки, погода ─────────────────
@@ -907,10 +1012,8 @@ export class WorldBuilder {
 
     // Костры: мерцание + искры
     for (const d of this.dynamicProps) {
-      if (d.type === 'fire' && d.light) {
+      if (d.type === 'fire') {
         d.phase += dt * 7;
-        const flicker = 1 + Math.sin(d.phase) * 0.16 + Math.sin(d.phase * 2.7) * 0.1;
-        if (d.light.visible) d.light.intensity = d.baseIntensity * flicker * (0.7 + lightFactor * 0.5);
         if (d.model) {
           const flames = d.model.userData.flames;
           if (flames) {

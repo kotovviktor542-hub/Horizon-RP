@@ -10,7 +10,11 @@ import { ThirdPersonCamera } from '../core/camera.js';
 import { Effects3D } from '../core/effects.js';
 import { World3D } from './worldbridge.js';
 import { CAMPFIRES } from '../../js/data.js';
-import { setDeferTextures, pendingMaterialNames, textureMaterial, materialNames } from '../core/materials.js';
+import {
+  setDeferTextures, pendingMaterialNames, textureMaterial, materialNames,
+  textureMaterialDraft, upgradeQueue, getMaterial, finishUpgrade,
+  mapJobs, mapStep, applyJob, jobProgress
+} from '../core/materials.js';
 import { LightBudget } from '../actors/creatures.js';
 import {
   screenDensity, overlayDensity, sizeCanvasForDpr, cssSizeOf, watchDpr, SHARPNESS_MODES
@@ -143,13 +147,95 @@ export class Game3D {
     await Promise.resolve();
     this._initUI();
     this._bindResize();
-    onProgress(92, 'Текстуры камня, дерева и металла…');
-    // Прогресс внутри этапа: полоса доезжает от 92% до 100% по мере готовности карт
-    await this.applyTexturesStaged((done, total) => {
-      onProgress(92 + Math.round((done / Math.max(1, total)) * 7), 'Текстуры камня, дерева и металла…');
+    onProgress(92, 'Быстрые текстуры поверхностей…');
+    // ФАЗА 1: черновые карты 128² на все материалы — ~350 мс вместо 4 секунд.
+    // Игрок попадает в мир почти сразу; полные карты дорисуются в игре.
+    await this.applyDraftTextures((done, total) => {
+      onProgress(92 + Math.round((done / Math.max(1, total)) * 7), 'Быстрые текстуры поверхностей…');
     });
+    onProgress(99, 'Детализация в фоне…');
     onProgress(100, 'Готово');
     return this;
+  }
+
+  // ФАЗА 1: черновые карты на все материалы разом. 128² считается ~1–3 мс,
+  // поэтому здесь достаточно уступать кадр раз в несколько материалов.
+  async applyDraftTextures(onStep) {
+    const names = materialNames();
+    const quality = this.quality3d;
+    for (let i = 0; i < names.length; i++) {
+      try { textureMaterialDraft(names[i], quality); } catch (err) {
+        console.warn('[VEXMORA 3D] черновая текстура', names[i], err?.message);
+      }
+      onStep?.(i + 1, names.length, names[i]);
+      if (i % 4 === 3) await new Promise((r) => {
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => r());
+        else setTimeout(r, 0);
+      });
+    }
+    setDeferTextures(false);
+    this._upgradeQueue = upgradeQueue();
+    this._upgradeIndex = 0;
+    this._upgradeJobs = [];
+    this._upgradeMaterial = null;
+    return this._upgradeQueue.length;
+  }
+
+  // ФАЗА 2: доработка одного материала полными картами за кадр.
+  // Вызывается из игрового цикла (update). Никогда не блокирует кадр дольше
+  // бюджета: каждая карта строится полосами по mapStep().
+  // Возвращает true, если в этом кадре что-то делалось.
+  upgradeTexturesStep(budgetMs = 6) {
+    const queue = this._upgradeQueue;
+    if (!queue || this._upgradeIndex >= queue.length) return false;
+    const quality = this.quality3d;
+    let spent = 0;
+
+    if (!this._upgradeMaterial) {
+      this._upgradeMaterial = queue[this._upgradeIndex];
+      if (!this._upgradeMaterial) { this._nextUpgrade(); return true; }
+      this._upgradeJobs = mapJobs(this._upgradeMaterial, quality);
+      this._upgradeJobIndex = 0;
+    }
+    const mat = getMaterial(this._upgradeMaterial, quality);
+    if (!mat) { this._nextUpgrade(); return true; }
+
+    while (spent < budgetMs) {
+      const job = this._upgradeJobs[this._upgradeJobIndex];
+      // Все карты материала готовы — переходим к следующему материалу
+      if (!job) { this._nextUpgrade(); break; }
+      const t0 = performance.now();
+      const finished = mapStep(job, Math.max(2, budgetMs - spent));
+      spent += performance.now() - t0;
+      if (finished) {
+        applyJob(mat, job, { quality });
+        this._upgradeJobIndex++;
+        this._upgradeDone = (this._upgradeDone || 0) + 1;
+      } else {
+        break;                                               // продолжим в следующем кадре
+      }
+    }
+    return true;
+  }
+
+  _nextUpgrade() {
+    const name = this._upgradeMaterial;
+    const quality = this.quality3d;
+    if (name) finishUpgrade(name, quality);
+    this._upgradeMaterial = null;
+    this._upgradeJobs = [];
+    this._upgradeIndex = (this._upgradeIndex || 0) + 1;
+    // Все материалы доработаны: освобождаем очередь
+    if (this._upgradeIndex >= (this._upgradeQueue?.length || 0)) {
+      this.texturesComplete = true;
+      this.onTexturesComplete?.();
+    }
+  }
+
+  // Сколько материалов уже доработано (для HUD/отладки)
+  get upgradeProgress() {
+    const total = this._upgradeQueue?.length || 0;
+    return total ? Math.min(1, (this._upgradeIndex || 0) / total) : 1;
   }
 
   // Дорисовывает процедурные текстуры по ОДНОЙ на кадр: генерация карт
@@ -311,10 +397,23 @@ export class Game3D {
     LightBudget.dynamicLights = !!preset.dynamicLights;
     LightBudget.maxDynamic = preset.maxDynamic || 0;
     if (this.worldBuilder) {
-      const lamps = { low: 0, medium: 2, high: 4, ultra: 7 };
-      this.worldBuilder.maxLampLights = lamps[level] ?? 4;
-      this.worldBuilder.maxFireLights = level === 'low' ? 1 : 3;
+      // Пул источников света пересобирается под новый бюджет
+      this.worldBuilder.setLightBudget(
+        { low: 0, medium: 2, high: 4, ultra: 7 }[level] ?? 4,
+        level === 'low' ? 1 : 3
+      );
     }
+    // Текстуры другого пресета — другая карта: заново проводим черновую
+    // фазу (быстро) и ставим полную в очередь фоновой доработки.
+    this.texturesComplete = false;
+    this._upgradeQueue = [];
+    this._upgradeIndex = 0;
+    this._upgradeMaterial = null;
+    this._upgradeJobs = [];
+    this.applyDraftTextures().catch((err) => {
+      console.warn('[VEXMORA 3D] текстуры пресета:', err?.message);
+      this.texturesComplete = true;
+    });
     // Тени: пересоздаём карту нужного размера
     const sun = this.sky.sunLight || this.sky.sun;
     if (sun && sun.shadow) {
@@ -690,6 +789,16 @@ export class Game3D {
   update(dt) {
     const e = this.engine;
     if (!this.ready) return;
+
+    // Фоновая доработка текстур: строго по бюджету, чтобы не рвать кадр.
+    // Пока черновые карты уже стоят на материалах, игрок видит полноценный мир.
+    if (!this.texturesComplete) {
+      // Бюджет подстраивается под реальный FPS: на слабом устройстве кадр
+      // и так длинный, и тратить в нём ещё 6 мс на текстуры нельзя.
+      const frameMs = (this._frameMs = this._frameMs ? this._frameMs * 0.9 + dt * 1000 * 0.1 : dt * 1000);
+      const budget = frameMs > 22 ? 2 : frameMs > 16 ? 4 : 6;
+      this.upgradeTexturesStep(budget);
+    }
     // В 3D-режиме кнопки 3D-интерфейса — основной источник действий
     if (!this._actionsHooked && this.onAction) {
       this._actionsHooked = true;

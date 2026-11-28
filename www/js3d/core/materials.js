@@ -44,7 +44,9 @@ function toTexture(canvas, repeat = 1, anisotropy = 4) {
   return tex;
 }
 
-// Альбедо-текстура материала (цвет + фактура)
+// Альбедо-текстура материала (цвет + фактура).
+// Используется монолитным путём (материалы, созданные вне прогрессивной
+// очереди: оружие, эффекты, декор). Крупные миры идут через mapStep().
 function albedoTexture(size, paint) {
   const cv = makeCanvas(size);
   const ctx = cv.getContext('2d');
@@ -63,18 +65,39 @@ function albedoTexture(size, paint) {
 }
 
 // Нормаль-карта из карты высот (для рельефных поверхностей: камень, кора, черепица)
+//
+// Раньше высота считалась 4 раза на пиксель (для dx и dy), то есть 26 материалов
+// × 512² пикселей давали ~27 млн вызовов fbm. Теперь высоты считаются один раз
+// в буфер (size+2)² — с рамкой в один пиксель, чтобы центральная разность на
+// краях совпадала с прежним поведением (сэмпл за границей через высоту, а не
+// через заворот текстуры). Экономия — почти в 4 раза на самой дорогой карте.
 function normalTexture(size, heightFn, strength = 2.2) {
   const cv = makeCanvas(size);
   const ctx = cv.getContext('2d');
   const img = ctx?.createImageData ? ctx.createImageData(size, size) : null;
   if (!img || !img.data) return null;        // нормали необязательны
   const d = img.data;
-  const h = (x, y) => heightFn(x / size, y / size, x, y);
+
+  // Буфер высот с рамкой: [0] и [size+1] — крайние сэмплы за пределами тайла
+  const W = size + 2;
+  const heights = new Float32Array(W * W);
+  for (let y = -1; y <= size; y++) {
+    const vy = y / size;
+    const row = (y + 1) * W;
+    for (let x = -1; x <= size; x++) {
+      heights[row + x + 1] = heightFn(x / size, vy, x, y);
+    }
+  }
+
   for (let y = 0; y < size; y++) {
+    const row = (y + 1) * W;
+    const rowUp = row - W;
+    const rowDown = row + W;
     for (let x = 0; x < size; x++) {
       const i = (y * size + x) * 4;
-      const dx = h(x + 1, y) - h(x - 1, y);
-      const dy = h(x, y + 1) - h(x, y - 1);
+      const c = x + 1;
+      const dx = heights[row + c + 1] - heights[row + c - 1];
+      const dy = heights[rowDown + c] - heights[rowUp + c];
       const nx = -dx * strength, ny = -dy * strength, nz = 1;
       const len = Math.hypot(nx, ny, nz) || 1;
       d[i] = ((nx / len) * 0.5 + 0.5) * 255;
@@ -91,6 +114,50 @@ function normalTexture(size, heightFn, strength = 2.2) {
   return tex;
 }
 
+// Базовый шум шероховатости. У ВСЕХ 26 материалов он одинаковый:
+//   fbm(u*12, v*12, 131, 3)
+// а отличается только константа roughness из спецификации. Раньше шум считался
+// заново для каждого материала и каждого размера — это была самая бесполезная
+// работа при загрузке (26 × size² вызовов fbm только за шум). Теперь считается
+// один раз на размер и переиспользуется, а масштабируется за доли миллисекунды.
+// Шум шероховатости строится полосами: 512² — это 26 мс, и если считать его
+// целиком при первом обращении, кадр всё равно рвётся. Поэтому в кэше лежит
+// растущий буфер с отметкой готовых строк.
+const roughNoiseCache = new Map();       // size -> { buf, done }
+function roughNoise(size) {
+  let entry = roughNoiseCache.get(size);
+  if (!entry) {
+    entry = { buf: new Float32Array(size * size), done: 0 };
+    roughNoiseCache.set(size, entry);
+  }
+  return entry;
+}
+// Досчитывает шум до нужной строки, укладываясь в бюджет. true — готов.
+function roughNoiseFill(size, upto, budgetMs) {
+  const entry = roughNoise(size);
+  if (entry.done > upto) return true;            // строки до upto уже посчитаны
+  const t0 = performance.now();
+  const { buf } = entry;
+  while (entry.done <= upto) {
+    const y = entry.done;
+    const v = y / size;
+    for (let x = 0; x < size; x++) buf[y * size + x] = fbm((x / size) * 12, v * 12, 131, 3);
+    entry.done++;
+    if ((entry.done & 1) === 0 && performance.now() - t0 > budgetMs) break;
+  }
+  return entry.done > upto;
+}
+
+// Карта шероховатости из общего шума: меняется только константа материала
+function roughTextureFromNoise(size, roughness) {
+  roughNoiseFill(size, size - 1, Infinity);
+  const noise = roughNoise(size).buf;
+  return roughTexture(size, (u, v, ix, iy) => {
+    const n = noise[(iy ?? Math.round(v * size)) * size + (ix ?? Math.round(u * size))] ?? 0.5;
+    return Math.min(1, Math.max(0.25, roughness + (n - 0.5) * 0.28));
+  });
+}
+
 // Шероховатость (однокомпонентная, зелёный канал)
 function roughTexture(size, fn) {
   const cv = makeCanvas(size);
@@ -100,7 +167,7 @@ function roughTexture(size, fn) {
   const d = img.data;
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const i = (y * size + x) * 4;
-    const v = Math.max(0, Math.min(255, fn(x / size, y / size) * 255));
+    const v = Math.max(0, Math.min(255, fn(x / size, y / size, x, y) * 255));
     d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
@@ -471,10 +538,7 @@ export function createMaterial(name, opts = {}) {
       }
     }
     if (quality !== 'low') {
-      const rough = roughTexture(size, (u, v) => {
-        const n = fbm(u * 12, v * 12, 131, 3);
-        return Math.min(1, Math.max(0.25, (spec.roughness ?? 0.9) + (n - 0.5) * 0.28));
-      });
+      const rough = roughTextureFromNoise(size, spec.roughness ?? 0.9);
       if (rough) {
         params.roughnessMap = rough;
         params.roughnessMap.repeat.set(opts.repeat || 1, opts.repeat || 1);
@@ -494,6 +558,168 @@ export function createMaterial(name, opts = {}) {
   return mat;
 }
 
+// ── Пошаговая генерация карт ─────────────────────────────────────────────
+// На телефоне материал на «Высоком» качестве считается 150–220 мс — это 10+
+// пропущенных кадров подряд, и прогресс-бар стоит на месте. Поэтому карта
+// строится полосами по несколько строк: между полосами управление
+// возвращается браузеру, полоса прогресса двигается, анимация не рвётся.
+//
+// Генератор устроен как «конструктор полос»: mapJobs(name, quality) возвращает
+// список задач { kind, size, rows(total) }, а mapStep(job, ctx) считает не
+// больше budgetMs миллисекунд за вызов. Состояние (буферы, позиция) живёт
+// в объекте задачи, поэтому её можно прервать и продолжить в следующем кадре.
+
+// Возвращает список задач для материала: альбедо, нормали, шероховатость
+export function mapJobs(name, quality = 'high', sizeOverride = 0) {
+  const sizeMap = { low: 128, medium: 256, high: 512, ultra: 1024 };
+  const size = sizeOverride || sizeMap[quality] || 512;
+  const spec = MATERIAL_SPECS[name] || MATERIAL_SPECS.rock;
+  const jobs = [];
+  if (spec.albedo && quality !== 'low') jobs.push({ kind: 'albedo', size, rows: size, fn: spec.albedo });
+  if (spec.height && (quality === 'high' || quality === 'ultra' || sizeOverride)) {
+    jobs.push({ kind: 'normal', size, rows: size, fn: spec.height, strength: 3.2 });
+  }
+  if (quality !== 'low') jobs.push({ kind: 'rough', size, rows: size, roughness: spec.roughness ?? 0.9 });
+  return jobs;
+}
+
+// Одна порция работы. Возвращает true, когда задача завершена.
+export function mapStep(job, budgetMs = 8) {
+  if (job.done) return true;
+  const size = job.size;
+  if (!job.canvas) {
+    job.canvas = makeCanvas(size);
+    const ctx = job.canvas.getContext('2d');
+    job.img = ctx?.createImageData ? ctx.createImageData(size, size) : null;
+    if (!job.img) { job.done = true; return true; }
+    job.data = job.img.data;
+    job.y = 0;
+    if (job.kind === 'normal') {
+      // Карта высот с рамкой: считаем заранее по строкам, включая крайние
+      job.W = size + 2;
+      job.heights = new Float32Array(job.W * job.W);
+      job.hy = -1;
+    }
+  }
+  const t0 = performance.now();
+
+  if (job.kind === 'normal') {
+    // Сначала высоты — по строкам, включая рамку сверху и снизу
+    while (job.hy <= size) {
+      const y = job.hy;
+      const vy = y / size;
+      const row = (y + 1) * job.W;
+      for (let x = -1; x <= size; x++) job.heights[row + x + 1] = job.fn(x / size, vy, x, y);
+      job.hy++;
+      if (performance.now() - t0 > budgetMs) return false;
+    }
+    // Затем нормали из готовой карты высот
+    while (job.y < size) {
+      const y = job.y;
+      const row = (y + 1) * job.W, up = row - job.W, down = row + job.W;
+      for (let x = 0; x < size; x++) {
+        const i = (y * size + x) * 4;
+        const c = x + 1;
+        const dx = job.heights[row + c + 1] - job.heights[row + c - 1];
+        const dy = job.heights[down + c] - job.heights[up + c];
+        const nx = -dx * job.strength, ny = -dy * job.strength;
+        const len = Math.sqrt(nx * nx + ny * ny + 1) || 1;
+        const d = job.data;
+        d[i] = ((nx / len) * 0.5 + 0.5) * 255;
+        d[i + 1] = ((ny / len) * 0.5 + 0.5) * 255;
+        d[i + 2] = ((1 / len) * 0.5 + 0.5) * 255;
+        d[i + 3] = 255;
+      }
+      job.y++;
+      if (performance.now() - t0 > budgetMs) return false;
+    }
+  } else if (job.kind === 'rough') {
+    // Шум досчитываем полосами впереди курсора: к моменту, когда до строки
+    // дойдёт заливка, шум для неё уже готов.
+    const ahead = Math.min(size - 1, job.y + 32);
+    const ready = roughNoiseFill(size, ahead, Math.max(1, budgetMs - (performance.now() - t0)));
+    if (!ready) return false;
+    const noise = roughNoise(size).buf;
+    while (job.y < size) {
+      const y = job.y;
+      const rowBase = y * size;
+      for (let x = 0; x < size; x++) {
+        const i = (rowBase + x) * 4;
+        const val = Math.min(1, Math.max(0.25, job.roughness + (noise[rowBase + x] - 0.5) * 0.28));
+        const px = val * 255;
+        const d = job.data;
+        d[i] = d[i + 1] = d[i + 2] = px; d[i + 3] = 255;
+      }
+      job.y++;
+      if ((job.y & 3) === 0 && performance.now() - t0 > budgetMs) return false;
+    }
+  } else {                                     // albedo
+    while (job.y < size) {
+      const y = job.y;
+      const v = y / size;
+      for (let x = 0; x < size; x++) {
+        const i = (y * size + x) * 4;
+        const c = job.fn(x / size, v, x, y);
+        const d = job.data;
+        d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = c[3] == null ? 255 : c[3];
+      }
+      job.y++;
+      if ((job.y & 3) === 0 && performance.now() - t0 > budgetMs) return false;
+    }
+  }
+
+  // Готово: заливаем буфер на холст
+  job.canvas.getContext('2d').putImageData(job.img, 0, 0);
+  job.done = true;
+  return true;
+}
+
+// Завернуть готовую задачу в текстуру
+export function jobToTexture(job, repeat = 1, quality = 'high') {
+  if (!job.done || !job.canvas) return null;
+  const tex = new THREE.CanvasTexture(job.canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeat, repeat);
+  tex.anisotropy = quality === 'ultra' ? 8 : 4;
+  tex.colorSpace = job.kind === 'albedo' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Прогресс задачи 0…1 (для полосы загрузки)
+export function jobProgress(job) {
+  if (job.done) return 1;
+  if (job.kind === 'normal') {
+    const total = (job.size + 2) + job.size;
+    const done = (job.hy + 1) + job.y;
+    return Math.max(0, Math.min(1, done / total));
+  }
+  return Math.max(0, Math.min(1, (job.y || 0) / job.size));
+}
+
+// Применить готовую задачу к материалу
+export function applyJob(mat, job, opts = {}) {
+  if (!job.done || !job.canvas) return false;
+  const quality = opts.quality || 'high';
+  const tex = jobToTexture(job, opts.repeat || 1, quality);
+  if (!tex) return false;
+  if (job.kind === 'albedo') {
+    if (mat.map) mat.map.dispose();
+    mat.map = tex;
+    mat.color = new THREE.Color(0xffffff);
+    mat.userData.hasAlbedo = true;
+  } else if (job.kind === 'normal') {
+    if (mat.normalMap) mat.normalMap.dispose();
+    mat.normalMap = tex;
+    mat.normalScale = new THREE.Vector2(0.85, 0.85);
+  } else {
+    if (mat.roughnessMap) mat.roughnessMap.dispose();
+    mat.roughnessMap = tex;
+  }
+  mat.needsUpdate = true;
+  return true;
+}
+
 // ── Прогрессивная текстурировка ──────────────────────────────────────────
 // Генерация одной текстуры 512² занимает на телефоне десятки миллисекунд,
 // а ультра (1024² + нормали) — сотни. Раньше все 15 материалов строились
@@ -502,7 +728,7 @@ export function createMaterial(name, opts = {}) {
 function paintMaps(mat, name, opts = {}) {
   const quality = opts.quality || 'high';
   const sizeMap = { low: 128, medium: 256, high: 512, ultra: 1024 };
-  const size = sizeMap[quality] || 512;
+  const size = opts.size || sizeMap[quality] || 512;
   const spec = MATERIAL_SPECS[name] || MATERIAL_SPECS.rock;
   let canvasReady = false;
   try {
@@ -527,10 +753,7 @@ function paintMaps(mat, name, opts = {}) {
       }
     }
     if (quality !== 'low') {
-      const rough = roughTexture(size, (u, v) => {
-        const n = fbm(u * 12, v * 12, 131, 3);
-        return Math.min(1, Math.max(0.25, (spec.roughness ?? 0.9) + (n - 0.5) * 0.28));
-      });
+      const rough = roughTextureFromNoise(size, spec.roughness ?? 0.9);
       if (rough) {
         mat.roughnessMap = rough;
         mat.roughnessMap.repeat.set(opts.repeat || 1, opts.repeat || 1);
@@ -546,6 +769,22 @@ function paintMaps(mat, name, opts = {}) {
 
 // Кэш «материал дотекстурирован» — чтобы не перерисовывать при повторных вызовах
 const texturedKeys = new Set();
+
+// ── Двухфазная текстурировка ─────────────────────────────────────────────
+// Фаза 1 (старт): быстрые карты 128². Это ~1 мс на материал вместо 150–200,
+//   игра запускается сразу, а не через 4 секунды ожидания.
+// Фаза 2 (в игре): полные карты 256/512/1024 дорисовываются по одной за кадр
+//   и подменяют черновые. Игрок в это время уже играет.
+//
+// Черновые карты помечаются userData.draft = true: по этой пометке доработка
+// знает, что материал ещё не финальный, и не пересчитывает готовые.
+const draftKeys = new Set();          // materialKey -> ждёт полной карты
+const DRAFT_SIZE = 128;
+
+export function markDraft(key) { draftKeys.add(key); return draftKeys.size; }
+export function draftPending() { return [...draftKeys]; }
+export function draftCount() { return draftKeys.size; }
+export function clearDraftQueue() { draftKeys.clear(); }
 
 // Возвращает материалы без текстур: базовый цвет + параметры
 export function createMaterialBase(name, opts = {}) {
@@ -577,8 +816,45 @@ export function textureMaterial(name, quality = 'high') {
   const mat = cache.get(key) || createMaterialBase(name, { quality });
   if (texturedKeys.has(key)) return false;
   texturedKeys.add(key);
+  draftKeys.delete(key);
   paintMaps(mat, name, { quality });
   return true;
+}
+
+// Фаза 1: черновые карты 128² — «пятнами», но почти мгновенно.
+export function textureMaterialDraft(name, quality = 'high') {
+  const key = `${name}:${quality}:1`;
+  const mat = cache.get(key) || createMaterialBase(name, { quality });
+  if (texturedKeys.has(key)) return false;
+  if (mat.userData.draftDone) return false;
+  mat.userData.draftDone = true;
+  // Исходный цвет сохраняем: пока карт нет, материал рисуется им
+  mat.userData.baseColor = mat.color ? mat.color.clone() : null;
+  paintMaps(mat, name, { quality, size: DRAFT_SIZE });
+  markDraft(key);
+  return true;
+}
+
+// Сколько черновых карт ждёт доработки
+export function pendingUpgrades() { return draftKeys.size; }
+
+// Материал по имени+качеству (для пошаговой доработки)
+export function getMaterial(name, quality = 'high') {
+  return cache.get(`${name}:${quality}:1`) || null;
+}
+
+// Материал доработан полностью — убрать из очереди
+export function finishUpgrade(name, quality = 'high') {
+  const key = `${name}:${quality}:1`;
+  draftKeys.delete(key);
+  texturedKeys.add(key);
+}
+
+// Имена материалов, ожидающих полной карты (в порядке появления).
+// В очереди лежат ключи вида «name:quality:repeat» — наружу отдаём имя,
+// потому что mapJobs()/getMaterial() работают с ним.
+export function upgradeQueue() {
+  return [...draftKeys].map((k) => k.split(':')[0]);
 }
 
 // Сколько материалов уже готово (для прогресс-бара)
@@ -614,7 +890,9 @@ export function emissiveMaterial(hex, intensity = 1.6, opts = {}) {
 export function clearMaterialCache() {
   texturedKeys.clear();
   pendingTextures.clear();
+  draftKeys.clear();
   cache.clear();
+  roughNoiseCache.clear();
   for (const m of colorCache.values()) m.dispose?.();
   colorCache.clear();
   for (const m of emissiveCache.values()) m.dispose?.();

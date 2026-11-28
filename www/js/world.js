@@ -542,6 +542,86 @@ export function createWorld(seed = 20261025, savedGrid = null) {
     return out;
   }
 
+  // ── Пространственная сетка разрушаемых узлов ────────────────────────────
+  // Раньше физика перебирала ВСЕ узлы (1249 штук, из них 822 твёрдых) на
+  // каждую сущность каждый кадр: 25 врагов × 1249 = 31 тысяча итераций за кадр
+  // только чтобы отбросить 99.9% по расстоянию. Теперь — ячейки, как у пропов.
+  //
+  // Кэш ленивый и с проверкой длины: массив узлов пополняется после создания
+  // мира (пещеры в exploration.js) и не меняется по длине в игре — узлы
+  // «ломаются» таймером respawnTimer, а не удаляются из массива. Если длина
+  // всё же изменилась (новый мир / внешний код), сетка пересобирается.
+  const NODE_CELL = 96;                       // world-единицы (~9.6 м)
+  const nCols = Math.ceil(W / NODE_CELL);
+  const nRows = Math.ceil(H / NODE_CELL);
+  let nodeGrid = null;
+  let nodeGridLen = -1;
+
+  function buildNodeGrid() {
+    const grid = new Array(nCols * nRows);
+    for (const nd of nodes) {
+      if (!nd.solid) continue;                // нетвёрдые в физике не участвуют
+      const cx = Math.max(0, Math.min(nCols - 1, Math.floor(nd.x / NODE_CELL)));
+      const cy = Math.max(0, Math.min(nRows - 1, Math.floor(nd.y / NODE_CELL)));
+      const k = cy * nCols + cx;
+      if (!grid[k]) grid[k] = [];
+      grid[k].push(nd);
+    }
+    nodeGrid = grid;
+    nodeGridLen = nodes.length;
+    return grid;
+  }
+
+  function ensureNodeGrid() {
+    if (!nodeGrid || nodeGridLen !== nodes.length) buildNodeGrid();
+    return nodeGrid;
+  }
+
+  // Твёрдые узлы в ячейках вокруг точки (радиус охвата — одна ячейка).
+  // Возвращает переиспользуемый массив: вызывающий код не должен его хранить,
+  // зато в кадре не создаётся мусор на каждый вызов (а вызовов до 30 за кадр).
+  const _nodeScratch = [];
+  function queryNodesNear(x, y) {
+    const grid = ensureNodeGrid();
+    _nodeScratch.length = 0;
+    const cx = Math.floor(x / NODE_CELL);
+    const cy = Math.floor(y / NODE_CELL);
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= nRows) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx;
+        if (nx < 0 || nx >= nCols) continue;
+        const cell = grid[ny * nCols + nx];
+        if (!cell) continue;
+        for (let i = 0; i < cell.length; i++) _nodeScratch.push(cell[i]);
+      }
+    }
+    return _nodeScratch;
+  }
+
+  // Для запросов, которым нужны ВСЕ узлы в большом радиусе (взрывы, урон по
+  // площади): перебор ячеек в квадрате радиуса, без полного скана.
+  function queryNodesInRadius(x, y, radius) {
+    const grid = ensureNodeGrid();
+    const out = [];
+    const span = Math.max(1, Math.ceil(radius / NODE_CELL));
+    const cx = Math.floor(x / NODE_CELL);
+    const cy = Math.floor(y / NODE_CELL);
+    for (let dy = -span; dy <= span; dy++) {
+      const ny = cy + dy;
+      if (ny < 0 || ny >= nRows) continue;
+      for (let dx = -span; dx <= span; dx++) {
+        const nx = cx + dx;
+        if (nx < 0 || nx >= nCols) continue;
+        const cell = grid[ny * nCols + nx];
+        if (!cell) continue;
+        for (let i = 0; i < cell.length; i++) out.push(cell[i]);
+      }
+    }
+    return out;
+  }
+
   return {
     width: W,
     height: H,
@@ -563,7 +643,10 @@ export function createWorld(seed = 20261025, savedGrid = null) {
     caves: exploration.caves,             // входы в пещеры
     fields: exploration.fields,           // огромные открытые поля
     fieldAt: exploration.fieldAt,         // O(1) запрос поля по точке мира
-    queryPropsNear
+    queryPropsNear,
+    queryNodesNear,
+    queryNodesInRadius,
+    invalidateNodeGrid() { nodeGrid = null; nodeGridLen = -1; }
   };
 }
 

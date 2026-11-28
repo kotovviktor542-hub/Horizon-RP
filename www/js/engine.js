@@ -1561,7 +1561,10 @@ export class GameEngine {
 
     // 3. Активные деревья, ящики и бочки поблизости.
     // Для деревьев берём colRadius (ствол), а не radius (габарит кроны).
-    const nodes = this.world.nodes;
+    // Узлы запрашиваем по пространственной сетке: раньше здесь перебирались
+    // все 1249 узлов на каждую сущность каждый кадр (25 врагов = 31 тыс.
+    // итераций), а реально рядом оказывались единицы.
+    const nodes = this.world.queryNodesNear ? this.world.queryNodesNear(ent.x, ent.y) : this.world.nodes;
     for (let i = 0; i < nodes.length; i++) {
       const nd = nodes[i];
       if (!nd.solid || nd.respawnTimer > 0) continue;
@@ -1980,7 +1983,9 @@ export class GameEngine {
     }
 
     // Разрушение ящиков и цепная детонация красных бочек!
-    for (const nd of this.world.nodes) {
+    // Узлы берём по сетке в радиусе взрыва (было — перебор всех 1249).
+    const blastNodes = this.world.queryNodesInRadius ? this.world.queryNodesInRadius(x, y, radius) : this.world.nodes;
+    for (const nd of blastNodes) {
       if (nd.respawnTimer > 0) continue;
       if (dist2(x, y, nd.x, nd.y) <= r2) {
         this.damageNode(nd, 999);
@@ -2049,7 +2054,9 @@ export class GameEngine {
 
   damageNodesInCone(angle, range, arc, dmg) {
     const p = this.player;
-    for (const nd of this.world.nodes) {
+    // Конус бьёт недалеко — узлы берём по сетке в радиусе удара
+    const coneNodes = this.world.queryNodesInRadius ? this.world.queryNodesInRadius(p.x, p.y, range + 20) : this.world.nodes;
+    for (const nd of coneNodes) {
       if (nd.respawnTimer > 0) continue;
       const dx = nd.x - p.x;
       const dy = nd.y - p.y;
@@ -2116,7 +2123,8 @@ export class GameEngine {
           this.damageBoss(b, dmg, true);
         }
       }
-      for (const nd of this.world.nodes) {
+      const areaNodes = this.world.queryNodesInRadius ? this.world.queryNodesInRadius(p.x, p.y, r) : this.world.nodes;
+      for (const nd of areaNodes) {
         if (nd.respawnTimer <= 0 && dist2(p.x, p.y, nd.x, nd.y) <= r * r) {
           this.damageNode(nd, 45);
         }
@@ -3324,11 +3332,12 @@ export class GameEngine {
         }
         if (Math.abs(dx) < halfW && Math.abs(dy) < halfH) return false;
       }
-      // Пропы и твёрдые ноды
-      for (const pr of this.world.props) {
+      // Пропы и твёрдые ноды — по сеткам, а не полным перебором
+      for (const pr of this.world.queryPropsNear(x, y)) {
         if (Math.hypot(x - pr.x, y - pr.y) < radius + (pr.radius || 10) + 2) return false;
       }
-      for (const nd of this.world.nodes) {
+      const nearNodes = this.world.queryNodesNear ? this.world.queryNodesNear(x, y) : this.world.nodes;
+      for (const nd of nearNodes) {
         if (!nd.solid || nd.respawnTimer > 0) continue;
         if (Math.hypot(x - nd.x, y - nd.y) < radius + (nd.radius || 12) + 2) return false;
       }
@@ -3470,7 +3479,8 @@ export class GameEngine {
         }
       }
       if (!hitObstacle && pr.fromPlayer) {
-        for (const nd of this.world.nodes) {
+        const hitNodes = this.world.queryNodesNear ? this.world.queryNodesNear(pr.x, pr.y) : this.world.nodes;
+        for (const nd of hitNodes) {
           if (nd.respawnTimer > 0 || (!nd.explosive && nd.kind !== 'crates' && nd.kind !== 'barrel')) continue;
           if (dist2(pr.x, pr.y, nd.x, nd.y) <= (pr.radius + nd.radius) ** 2) {
             this.damageNode(nd, pr.damage);
