@@ -671,6 +671,88 @@ ok('Очистка сцены без ошибок', true);
   M.clearMaterialCache();
 }
 
+// 11.5. DPI: плотность пикселей, резкость холстов и режимы
+{
+  const D = await import(`${ROOT}/www/js/dpi.js`);
+
+  // Потолки плотности: на телефоне с DPR 3 «нативное» полотно — 13 Мпикс/кадр.
+  const screens = [
+    { name: 'телефон 412×915 DPR 3', w: 412, h: 915, dpr: 3 },
+    { name: 'планшет 1024×768 DPR 2', w: 1024, h: 768, dpr: 2 },
+    { name: 'десктоп 1920×1080 DPR 1', w: 1920, h: 1080, dpr: 1 }
+  ];
+  const rows = [];
+  let budgetOK = true;
+  for (const sc of screens) {
+    const d = D.screenDensity('high', { width: sc.w, height: sc.h, dpr: sc.dpr });
+    const mp = sc.w * d * sc.h * d / 1e6;
+    if (mp > D.PIXEL_BUDGET.high / 1e6 + 0.6) budgetOK = false;
+    rows.push(`${sc.name}: ${d}× (${mp.toFixed(1)} Мпикс)`);
+  }
+  ok('DPI: плотность ограничена DPR и бюджетом пикселей', budgetOK, rows.join('; '));
+
+  const densities = ['low', 'medium', 'high', 'ultra'].map(q => D.screenDensity(q, { width: 412, height: 915, dpr: 3 }));
+  ok('DPI: качество графики поднимает плотность пикселей',
+    densities[0] < densities[1] && densities[1] < densities[2] && densities[2] <= densities[3],
+    densities.map((d, i) => ['low', 'medium', 'high', 'ultra'][i] + '=' + d).join(' '));
+
+  const auto = D.screenDensity('high', { width: 412, height: 915, dpr: 3 });
+  const maxD = D.screenDensity('high', { width: 412, height: 915, dpr: 3, mode: 'max' });
+  const eff = D.screenDensity('high', { width: 412, height: 915, dpr: 3, mode: 'efficient' });
+  ok('DPI: «Максимум» резче «Авто», «Экономия» — 1×', maxD > auto && eff <= 1.001,
+    `авто ${auto}, максимум ${maxD}, экономия ${eff}`);
+
+  // Буфер холста: CSS-размер не меняется, физический растёт ровно в плотность
+  const cv = shimElement('canvas');
+  const dens = D.sizeCanvasForDpr(cv, 84, 84, 3);
+  ok('DPI: буфер холста 84 CSS-пикселя → 252 физических',
+    cv.width === 252 && cv.height === 252 && dens === 3,
+    `84×84 CSS → ${cv.width}×${cv.height}`);
+
+  const tiny = D.screenDensity('low', { width: 412, height: 915, dpr: 1, scale: 0.45 });
+  ok('DPI: нижний предел плотности не ниже 0.5×', tiny >= 0.5, `${tiny}`);
+
+  // Оверлеи (мини-карта) на плотном экране — в нативном DPR, иначе мыло.
+  // Подменяем глобальный window: DPI-слой читает devicePixelRatio оттуда.
+  const realWindow = globalThis.window;
+  const fake = {
+    devicePixelRatio: 3,
+    innerWidth: 412, innerHeight: 915,
+    _handlers: new Map(),
+    addEventListener(type, fn) { (this._handlers.get(type) || this._handlers.set(type, []).get(type)).push(fn); },
+    removeEventListener(type, fn) {
+      const list = this._handlers.get(type) || [];
+      const i = list.indexOf(fn);
+      if (i >= 0) list.splice(i, 1);
+    },
+    _mqHandler: null,
+    matchMedia() {
+      return {
+        addEventListener: (t, fn) => { fake._mqHandler = fn; },
+        removeEventListener: () => { fake._mqHandler = null; },
+        addListener: (fn) => { fake._mqHandler = fn; },
+        removeListener: () => { fake._mqHandler = null; }
+      };
+    }
+  };
+  globalThis.window = fake;
+  const ov3 = D.overlayDensity('high');
+  ok('DPI: мини-карта на экране DPR 3 рисуется минимум в 2×', ov3 >= 2, `плотность оверлея ${ov3}`);
+
+  // Смена DPR на ходу (другой монитор / системный масштаб) должна ловиться
+  let fired = null;
+  const unwatch = D.watchDpr((now, was) => { fired = [was, now]; });
+  fake.devicePixelRatio = 2;
+  fake._mqHandler?.();                       // событие matchMedia «плотность изменилась»
+  ok('DPI: смена плотности экрана пересобирает холсты', !!fired && fired[0] === 3 && fired[1] === 2,
+    fired ? `${fired[0]}× → ${fired[1]}×` : 'событие не сработало');
+  unwatch();
+  fake.devicePixelRatio = 4;
+  fake._mqHandler?.();
+  ok('DPI: после отписки слежение не срабатывает', fired[1] === 2, `последнее событие ${fired[1]}×`);
+  globalThis.window = realWindow;
+}
+
 // 12. Динамическое разрешение: просадка FPS режет разрешение, а не весь пресет
 {
   const ratios = [];
@@ -704,6 +786,27 @@ ok('Очистка сцены без ошибок', true);
     `минимум ${g.renderScale.toFixed(2)}, pixelRatio ${ratios[ratios.length - 1]}`);
   g.applyQuality('low', false);
   ok('Смена пресета сбрасывает масштаб разрешения', g.renderScale === 1 && g.quality3d === 'low');
+
+  // Режим резкости DPI: «Максимум» обязан поднять плотность выше «Авто»
+  // В шиме DPR=1, поэтому на время проверки ставим телефонный DPR.
+  const dprBefore = globalThis.window.devicePixelRatio;
+  globalThis.window.devicePixelRatio = 3;
+  g.applyQuality('high', false);
+  g.applySharpness('auto', false);
+  const densAuto = ratios[ratios.length - 1];
+  g.applySharpness('max', false);
+  const densMax = ratios[ratios.length - 1];
+  g.applySharpness('efficient', false);
+  const densEff = ratios[ratios.length - 1];
+  ok('DPI: режим резкости меняет плотность рендера на ходу',
+    densMax > densAuto && densEff <= densAuto,
+    `авто ${densAuto}, максимум ${densMax}, экономия ${densEff}`);
+  g.applySharpness('max');            // с сохранением настройки
+  ok('DPI: выбор резкости запоминается в настройках',
+    g.sharpness === 'max' && g.engine.settings.sharpness === 'max',
+    `в настройках: ${g.engine.settings.sharpness}`);
+  g.applySharpness('auto');
+  globalThis.window.devicePixelRatio = dprBefore;
 }
 }
 

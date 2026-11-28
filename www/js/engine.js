@@ -65,6 +65,9 @@ export class GameEngine {
       quality: 'medium',     // качество 2D-рендера: 'low' | 'medium' | 'high'
       quality3d: 'high',     // качество 3D: 'low' | 'medium' | 'high' | 'ultra'
       quality3dAuto: true,   // подобрано автоматически по устройству (можно переопределить)
+      // Резкость на экране: 'auto' — по бюджету пикселей, 'max' — нативный DPR,
+      // 'efficient' — 1× (быстрее, но мягче). См. js/dpi.js.
+      sharpness: 'auto',
       sound: true,
       autoAim: true,
       showFps: false,
@@ -734,6 +737,8 @@ export class GameEngine {
       if (!this.settings.quality3d) this.settings.quality3d = detectQuality3D();
       if (!['low', 'medium', 'high', 'ultra'].includes(this.settings.quality3d)) this.settings.quality3d = detectQuality3D();
       this.settings.quality3dAuto = this.settings.quality3dAuto !== false;
+      // Режим резкости DPI появился вместе с DPI-обновлением
+      if (!['auto', 'max', 'efficient'].includes(this.settings.sharpness)) this.settings.sharpness = 'auto';
       // Прозрачность HUD появилась вместе с компактным интерфейсом
       const hudOp = Number(this.settings.hudOpacity);
       this.settings.hudOpacity = Number.isFinite(hudOp) ? Math.min(1, Math.max(0.3, hudOp)) : 0.85;

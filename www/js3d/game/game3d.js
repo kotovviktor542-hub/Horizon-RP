@@ -12,12 +12,16 @@ import { World3D } from './worldbridge.js';
 import { CAMPFIRES } from '../../js/data.js';
 import { setDeferTextures, pendingMaterialNames, textureMaterial, materialNames } from '../core/materials.js';
 import { LightBudget } from '../actors/creatures.js';
+import {
+  screenDensity, overlayDensity, sizeCanvasForDpr, cssSizeOf, watchDpr, SHARPNESS_MODES
+} from '../../js/dpi.js';
 
 const QUALITY_PRESETS = {
-  // pixelRatio — потолок плотности пикселей. На телефоне devicePixelRatio = 3:
-  // рендер «высокого» в 1.35×3 = 4 млн пикселей на кадр съедал GPU. Теперь
-  // множитель привязан к DPR примерно как 0.5×–0.75×, а адаптивное разрешение
-  // (renderScale) добирает остальное, если кадры успевают.
+  // pixelRatio — потолок плотности пикселей. Настоящий DPR телефонов (2–3)
+  // умножается на площадь экрана, поэтому «нативное» разрешение на 1440p
+  // стоило бы 13 Мпикс на кадр. Итоговая плотность считается в js/dpi.js:
+  // min(реальный DPR, потолок пресета, бюджет пикселей). Адаптивное
+  // разрешение (renderScale) добирает остальное, если кадры успевают.
   low: {
     label: 'Низкое', pixelRatio: 0.7, shadows: false, shadowSize: 512,
     viewRadius: 2, aa: false, anisotropy: 1, particles: 0.4, weather: false, grass: false, softShadows: false,
@@ -70,6 +74,10 @@ export class Game3D {
     // а не весь пресет — картинка остаётся детальной, но плавность возвращается.
     this.renderScale = 1;
     this._resScaleMin = 0.45;       // на слабых GPU разрешение может упасть сильнее
+    // Режим резкости (DPI): auto/max/efficient выбирается в настройках и
+    // определяет потолок плотности пикселей. См. js/dpi.js.
+    this.sharpness = SHARPNESS_MODES.includes(engine.settings?.sharpness)
+      ? engine.settings.sharpness : 'auto';
     this._fpsHistory = [];          // короткая история FPS для стабильных решений
     this._resTimer = 0;
     this.options = options;
@@ -192,7 +200,12 @@ export class Game3D {
       stencil: false,
       preserveDrawingBuffer: false
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pixelRatio));
+    // Плотность из общего DPI-модуля: DPR, потолок пресета и бюджет пикселей
+    this.density = screenDensity(this.quality3d, {
+      width: window.innerWidth, height: window.innerHeight,
+      scale: this.renderScale, mode: this.sharpness
+    });
+    renderer.setPixelRatio(this.density);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -249,10 +262,31 @@ export class Game3D {
 
   // ── Качество графики ───────────────────────────────────────────────────
   _applyPixelRatio() {
-    const preset = QUALITY_PRESETS[this.quality3d] || QUALITY_PRESETS.high;
-    const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
-    const ratio = Math.max(0.5, Math.min(dpr, preset.pixelRatio) * this.renderScale);
-    this.renderer.setPixelRatio(Number(ratio.toFixed(3)));
+    // Единая точка расчёта плотности: реальный DPR, потолок пресета и бюджет
+    // физических пикселей кадра. Раньше формула жила здесь и дублировалась
+    // в 2D-рендере, из-за чего слои жили с разной резкостью.
+    const ratio = screenDensity(this.quality3d, {
+      scale: this.renderScale,
+      mode: this.sharpness,
+      width: (typeof window !== 'undefined' && window.innerWidth) || 1280,
+      height: (typeof window !== 'undefined' && window.innerHeight) || 720
+    });
+    this.density = ratio;
+    this.renderer.setPixelRatio(ratio);
+  }
+
+  // Смена режима резкости на ходу: пересчитываем плотность без пересборки мира
+  applySharpness(mode, persist = true) {
+    if (!SHARPNESS_MODES.includes(mode)) return false;
+    this.sharpness = mode;
+    if (persist) {
+      this.engine.settings.sharpness = mode;
+      this.engine.saveGame?.(true);
+    }
+    this.renderScale = 1;              // начинаем с полного разрешения режима
+    this._resScaleMin = mode === 'efficient' ? 0.45 : 0.5;
+    this.resize();
+    return true;
   }
 
   applyQuality(level, persist = true) {
@@ -789,32 +823,62 @@ export class Game3D {
     this.renderer2d = renderer2d;   // используется для отрисовки мини-карты
   }
 
+  // Мини-карта на Retina-экране должна быть резкой: буфер холста растягиваем
+  // по DPR, а CSS-размер остаётся прежним (его держит вёрстка .minimap3d-wrap).
+  _sizeMinimap(mm) {
+    if (!mm) return 0;
+    const dens = overlayDensity(this.quality3d, 1);
+    const css = cssSizeOf(mm, 84, 84);
+    // Пересобираем буфер только при реальном изменении: getBoundingClientRect
+    // вызывает layout, а _drawOverlay крутится 15 раз в секунду.
+    const key = `${css.width}x${css.height}@${dens}`;
+    if (mm.__dpiKey !== key) {
+      mm.__dpiKey = key;
+      sizeCanvasForDpr(mm, css.width, css.height, dens);
+    }
+    this.minimapDpi = dens;
+    return dens;
+  }
+
   _drawOverlay() {
     const mm = document.getElementById('minimap3d');
     if (!mm) return;
     const ctx = mm.getContext('2d');
     // Без 2D-контекста мини-карту просто не обновляем.
     if (!ctx) return;
+    const dens = this._sizeMinimap(mm);
     const w = mm.width, h = mm.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
     // Мини-карту рисует существующий 2D-рендерер во временный canvas
     if (this.renderer2d && this.renderer2d.renderMinimap) {
       try {
         if (!this._offCanvas) {
           this._offCanvas = document.createElement('canvas');
-          this._offCanvas.width = 108;
-          this._offCanvas.height = 108;
           this._offCtx = this._offCanvas.getContext('2d');
           if (!this._offCtx) return;              // нет контекста — без мини-карты
         }
+        // Буфер под DPR: карта рисуется мелкими пикселями, и при 1× она
+        // получалась мыльной на телефонах с плотным экраном.
+        const offSide = Math.max(108, Math.round(108 * dens));
+        if (this._offCanvas.width !== offSide) {
+          this._offCanvas.width = offSide;
+          this._offCanvas.height = offSide;
+        }
         const prevCanvas = this.renderer2d.minimapCanvas;
         const prevCtx = this.renderer2d.mmCtx;
+        const prevDpr = this.renderer2d.minimapDpr;
         this.renderer2d.minimapCanvas = this._offCanvas;
         this.renderer2d.mmCtx = this._offCtx;
-        this._offCtx.clearRect(0, 0, 108, 108);
+        // Буфер офскрина плотнее логических 108 px — рендерер должен об этом знать,
+        // иначе карта нарисуется в четверть площади и растянется при копировании.
+        this.renderer2d.minimapDpr = offSide / 108;
+        this._offCtx.setTransform(1, 0, 0, 1, 0, 0);
+        this._offCtx.clearRect(0, 0, offSide, offSide);
         this.renderer2d.renderMinimap(this.engine);
         this.renderer2d.minimapCanvas = prevCanvas;
         this.renderer2d.mmCtx = prevCtx;
+        this.renderer2d.minimapDpr = prevDpr;
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(this._offCanvas, 0, 0, w, h);
       } catch (err) {
@@ -828,6 +892,9 @@ export class Game3D {
     // Компас (стрелка взгляда камеры)
     ctx.save();
     ctx.translate(w / 2, h / 2);
+    // Стрелка компаса масштабируется вместе с плотностью экрана, иначе на
+    // Retina она была бы крошечной точкой в углу резкой карты.
+    ctx.scale(dens, dens);
     ctx.rotate(-this.controls.yaw);
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
     ctx.beginPath();
@@ -840,7 +907,7 @@ export class Game3D {
     ctx.restore();
     // Рамка
     ctx.strokeStyle = 'rgba(200,220,255,0.35)';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = Math.max(1, 2 * dens);
     ctx.strokeRect(1, 1, w - 2, h - 2);
   }
 
@@ -895,6 +962,20 @@ export class Game3D {
     this.camera.updateProjectionMatrix();
     this._applyPixelRatio();
     this.renderer.setSize(w, h, false);
+    // Мини-карта рисуется отдельным холстом — при смене размера окна или
+    // плотности экрана её буфер нужно пересобрать, иначе она растянется.
+    const mm = typeof document !== 'undefined' ? document.getElementById('minimap3d') : null;
+    if (mm) this._sizeMinimap(mm);
+  }
+
+  // Плотность экрана изменилась на ходу (перетащили окно на другой монитор,
+  // изменили масштаб в системе, повернули телефон). Без этого 3D-слой
+  // оставался в старой плотности и картинка становилась мыльной.
+  _onDensityChange(density, prev) {
+    this._densityNote = `${prev.toFixed(2)}x → ${density.toFixed(2)}x`;
+    this.resize();
+    this._applyPixelRatio();
+    this.renderer?.setSize(window.innerWidth, window.innerHeight, false);
   }
 
   _bindResize() {
@@ -902,10 +983,15 @@ export class Game3D {
     this._resizeBound = true;
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 120));
+    // Отдельное слежение за DPR: resize не всегда срабатывает при смене
+    // масштаба системы (например, окно на 4K-мониторе с масштабом 150%).
+    this._dprUnwatch = watchDpr((d, prev) => this._onDensityChange(d, prev));
   }
 
   dispose() {
     this.stop();
+    try { this._dprUnwatch?.(); } catch { /* уже снято */ }
+    this._dprUnwatch = null;
     this.bridge?.dispose();
     this.worldBuilder?.dispose();
     this.terrain?.dispose();

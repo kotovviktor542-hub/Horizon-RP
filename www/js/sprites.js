@@ -4,6 +4,7 @@
 import { BIOMES, CAMPFIRES, NPCS, WEAPONS, ITEMS, RESOURCES, BOSSES, SECRETS, WEAPON_MODS } from './data.js';
 import { getBiomeIdAt, getLocationAt, dist2 } from './world.js';
 import { getActiveMap, MAP_BIOMES } from './mapgen.js';
+import { screenDensity, overlayDensity, sizeCanvasForDpr, cssSizeOf, watchDpr } from './dpi.js';
 
 const ASSET_MANIFEST = {
   // Текстуры тайлов локаций
@@ -280,12 +281,22 @@ export class Renderer {
     this.width = window.innerWidth;
     this.height = window.innerHeight;
     this.dpr = 1;
+    this.sharpness = 'auto';      // режим DPI, выставляется из настроек
+    this.minimapDpr = 1;
     this.minimapTick = 0;
 
     this.images = {};
     this.patterns = {};
     this.preloadAssets();
     this.resize('medium');
+    // 2D-фолбэк тоже обязан пережить смену плотности экрана: без этого при
+    // переносе окна на другой монитор картинка оставалась растянутой/мыльной.
+    this._dprUnwatch = watchDpr(() => this.resize(this._qualityLevel || 'medium'));
+  }
+
+  dispose() {
+    try { this._dprUnwatch?.(); } catch { /* уже снято */ }
+    this._dprUnwatch = null;
   }
 
   preloadAssets() {
@@ -318,14 +329,41 @@ export class Renderer {
   }
 
   resize(quality = 'medium') {
-    const rawDpr = window.devicePixelRatio || 1;
-    const maxDpr = quality === 'low' ? 1.0 : quality === 'medium' ? 1.5 : 2.0;
-    this.dpr = Math.min(rawDpr, maxDpr);
+    // Плотность считается в js/dpi.js — так 2D-слой и 3D-слой на одном
+    // экране имеют одинаковую резкость. Пресеты качества 2D маппятся на
+    // те же уровни, что и 3D (низкое/среднее/высокое).
     this.width = Math.max(320, window.innerWidth);
     this.height = Math.max(240, window.innerHeight);
+    this._qualityLevel = quality === 'low' ? 'low' : quality === 'high' ? 'high' : 'medium';
+    this.dpr = screenDensity(this._qualityLevel, {
+      width: this.width, height: this.height, mode: this.sharpness || 'auto'
+    });
     this.canvas.width = Math.floor(this.width * this.dpr);
     this.canvas.height = Math.floor(this.height * this.dpr);
     this.ctx.imageSmoothingEnabled = false;
+    // Мини-карта: мелкий холст всегда в нативном DPR — иначе на телефоне
+    // она выходила мыльной рядом с резким миром.
+    this.resizeMinimap();
+  }
+
+  // Режим резкости DPI: применяется и к миру, и к мини-карте
+  setSharpness(mode) {
+    if (!['auto', 'max', 'efficient'].includes(mode)) return false;
+    this.sharpness = mode;
+    this.resize(this._qualityLevel || 'medium');
+    return true;
+  }
+
+  // Мини-карта рисуется собственным холстом; его буфер подгоняем под CSS-размер
+  // и плотность экрана. Разметка задаёт 84 px по CSS — буфер будет крупнее.
+  resizeMinimap() {
+    if (!this.minimapCanvas) return 0;
+    const css = cssSizeOf(this.minimapCanvas, 84, 84);
+    // Ограничение: мини-карта не должна съедать больше ~2% бюджета кадра
+    const dens = overlayDensity(this._qualityLevel || 'high', 1);
+    sizeCanvasForDpr(this.minimapCanvas, css.width, css.height, dens);
+    this.minimapDpr = dens;
+    return dens;
   }
 
   render(engine) {
@@ -1816,8 +1854,15 @@ export class Renderer {
   renderMinimap(engine) {
     const ctx = this.mmCtx;
     if (!ctx) return;
-    const mw = this.minimapCanvas.width;
-    const mh = this.minimapCanvas.height;
+    // Буфер мини-карты плотнее CSS-размера: рисуем в логических координатах,
+    // а трансформация поднимает всё (включая линии дорог и точки) до DPR.
+    const dens = Math.max(1, this.minimapDpr || 1);
+    const mw = Math.max(1, Math.round(this.minimapCanvas.width / dens));
+    const mh = Math.max(1, Math.round(this.minimapCanvas.height / dens));
+    ctx.setTransform(dens, 0, 0, dens, 0, 0);
+    // Состояние ctx могло достаться от прошлой отрисовки (2D-кадр заканчивает
+    // save/restore на главном холсте, но мини-карта — другой контекст)
+    ctx.imageSmoothingEnabled = false;
     const sx = mw / engine.world.width;
     const sy = mh / engine.world.height;
 

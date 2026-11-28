@@ -20,6 +20,8 @@ const nolwebgl = document.getElementById('nolwebgl');
 const sound = new SoundEngine();
 const engine = new GameEngine(sound);
 const renderer = new Renderer(canvas2d, minimap);
+// Режим резкости DPI из сохранения применяем до первого кадра
+renderer.setSharpness?.(engine.settings.sharpness || 'auto');
 const ui = new UIManager(engine, renderer);
 
 engine.paused = true;

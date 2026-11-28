@@ -8,6 +8,7 @@ import {
 } from './data.js';
 import { getBiomeIdAt, dist2 } from './world.js';
 import { MAP_BIOMES } from './mapgen.js';
+import { overlayDensity, sizeCanvasForDpr, cssSizeOf, screenDensity, describeDpi } from './dpi.js';
 
 // Версия анонса: смените строку — доска «Что нового» покажется снова один раз
 const ANNOUNCE_SEEN_KEY = 'vexmora_announce_seen_3d_v1';
@@ -293,11 +294,25 @@ export class UIManager {
     this.game3d = game3d;
     const level = this.engine.settings.quality3d || 'high';
     try { game3d.applyQuality(level, false); } catch (err) { console.warn('3D quality', err); }
+    // Режим резкости подхватываем при подключении 3D-слоя, иначе выбранный
+    // в настройках DPI применялся бы только после перезахода в меню.
+    try { game3d.applySharpness?.(this.engine.settings.sharpness || 'auto', false); } catch { /* старый движок */ }
     this.applyHudOpacity();
   }
 
   // Прозрачность интерфейса: значение 0.3…1.0 хранится в настройках.
   // Меняется только прозрачность кнопок — размеры и раскладка не трогаются.
+  // DPI: режим резкости влияет и на 3D-слой, и на 2D-рендер с мини-картой.
+  // Держим оба в одном состоянии, иначе после «Экономии» 2D-фолбэк оставался
+  // резким, а 3D — мыльным.
+  applySharpness(mode) {
+    const m = ['auto', 'max', 'efficient'].includes(mode) ? mode : 'auto';
+    this.engine.settings.sharpness = m;
+    try { this.renderer.setSharpness?.(m); } catch { /* рендер ещё не готов */ }
+    try { this.game3d?.applySharpness?.(m, false); } catch { /* 3D выключен */ }
+    return m;
+  }
+
   applyHudOpacity() {
     const v = Number(this.engine.settings.hudOpacity);
     const opacity = Number.isFinite(v) ? Math.min(1, Math.max(0.3, v)) : 0.85;
@@ -1071,7 +1086,7 @@ export class UIManager {
 
     body.innerHTML = `
       <div class="world-map-box">
-        <canvas id="full-map-canvas" width="520" height="520" style="width:100%;max-width:520px;image-rendering:pixelated;border-radius:8px"></canvas>
+        <canvas id="full-map-canvas" style="width:100%;max-width:520px;aspect-ratio:1/1;image-rendering:pixelated;border-radius:8px"></canvas>
         <div class="card-desc">🔵 Вы · 🟠 Костры · 🔴 Боссы · ⬜ Здания · 🟡 Цель квеста · Реки, моря и горы — на карте</div>
       </div>
       <div class="res-pills" style="margin-top:8px">
@@ -1104,17 +1119,26 @@ export class UIManager {
 
     const cv = document.getElementById('full-map-canvas');
     if (cv) {
+      // Карта мира — мелкая пиксельная графика: буфер под плотность экрана,
+      // иначе на Retina она выглядела мыльной по сравнению с миром.
+      const css = cssSizeOf(cv, 520, 520);
+      const dens = overlayDensity(this.engine.settings.quality3d || 'high', 1);
+      sizeCanvasForDpr(cv, Math.min(css.width, 520), Math.min(css.height, 520), dens);
       const prev = this.renderer.minimapCanvas;
       const prevCtx = this.renderer.mmCtx;
       const mapCtx = cv.getContext('2d');
       // Нет 2D-контекста (лимит канвасов на телефоне) — карта останется пустой,
       // но меню продолжит работать.
       if (mapCtx) {
+        const prevDpr = this.renderer.minimapDpr;
         this.renderer.minimapCanvas = cv;
         this.renderer.mmCtx = mapCtx;
+        this.renderer.minimapDpr = dens;
         this.renderer.renderMinimap(eng);
+        mapCtx.setTransform(1, 0, 0, 1, 0, 0);
         this.renderer.minimapCanvas = prev;
         this.renderer.mmCtx = prevCtx;
+        this.renderer.minimapDpr = prevDpr;
       }
     }
 
@@ -1284,6 +1308,21 @@ export class UIManager {
         </div>
 
         <div class="item-card">
+          <div class="card-title">🔍 Резкость на экране (DPI)</div>
+          <div class="card-desc">
+            Экран устройства: <b>${describeDpi(screenDensity(s.quality3d || 'high', { mode: s.sharpness || 'auto' }))}</b>.
+            «Максимум» рисует каждый физический пиксель — картинка предельно резкая,
+            но на слабом телефоне может просесть FPS. «Экономия» рисует в 1× и растягивает:
+            быстрее и холоднее, но заметно мягче. Авто держит баланс по качеству графики.
+          </div>
+          <div class="card-actions">
+            <button class="action-btn ${s.sharpness === 'efficient' ? 'gold' : ''}" data-sharp="efficient">Экономия</button>
+            <button class="action-btn ${(!s.sharpness || s.sharpness === 'auto') ? 'gold' : ''}" data-sharp="auto">Авто</button>
+            <button class="action-btn ${s.sharpness === 'max' ? 'gold' : ''}" data-sharp="max">Максимум</button>
+          </div>
+        </div>
+
+        <div class="item-card">
           <div class="card-title">📱 Качество 2D-рендера</div>
           <div class="card-desc">Используется на устройствах без WebGL и для мини-карты.</div>
           <div class="card-actions">
@@ -1359,6 +1398,12 @@ export class UIManager {
       s.quality3d = b.dataset.q3;
       s.quality3dAuto = false;   // выбор игрока отключает автоподбор по устройству
       if (this.game3d) this.game3d.applyQuality(s.quality3d);
+      eng.saveGame(true);
+      this.renderModalTab();
+    }));
+
+    body.querySelectorAll('[data-sharp]').forEach(b => b.addEventListener('click', () => {
+      this.applySharpness(b.dataset.sharp);
       eng.saveGame(true);
       this.renderModalTab();
     }));
