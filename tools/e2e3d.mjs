@@ -86,6 +86,9 @@ window.HTMLCanvasElement.prototype.getContext = function (type) {
 window.WebGL2RenderingContext = function WebGL2RenderingContext() {};
 window.WebGLRenderingContext = function WebGLRenderingContext() {};
 
+// Плотный экран телефона: без этого все проверки DPI вырождаются в 1×
+Object.defineProperty(window, 'devicePixelRatio', { value: 3, configurable: true });
+
 if (scenario === 'forced3d') {
   // Профиль слабого телефона: 1 ГБ ОЗУ, 2 ядра, тач-экран
   Object.defineProperty(window.navigator, 'deviceMemory', { value: 1, configurable: true });
@@ -100,7 +103,9 @@ window.__VEXMORA_RENDERER_FACTORY = (T, preset) => {
   return {
     frames: 0,
     shadowMap: { enabled: preset.shadows, type: T.PCFSoftShadowMap, needsUpdate: false },
-    setPixelRatio() {}, getPixelRatio() { return 1; }, setSize() {}, dispose() {}, info: {},
+    pixelRatio: 1,
+    setPixelRatio(v) { this.pixelRatio = v; }, getPixelRatio() { return this.pixelRatio; },
+    setSize() {}, dispose() {}, info: {},
     render(scene, camera) {
       if (!scene || !camera) throw new Error('render без сцены/камеры');
       if (!scene.children.length) throw new Error('пустая сцена');
@@ -244,6 +249,27 @@ if (scenario === 'forced2d') {
   check('Качество «Ультра» применяется', g3.quality3d === 'ultra' && game.engine.settings.quality3d === 'ultra');
   g3.applyQuality('low');
   check('Качество «Низкое» применяется', g3.quality3d === 'low' && g3.renderer.shadowMap.enabled === false);
+
+  // DPI: режим резкости из настроек доходит и до 3D-слоя, и до 2D-рендера
+  const dprOf3d = () => g3.renderer.getPixelRatio?.() ?? g3.density ?? 1;
+  g3.applyQuality('high', false);      // ровный пресет для сравнения режимов
+  game.ui.applySharpness('auto');
+  const baseDpr3d = dprOf3d();
+  game.ui.applySharpness('efficient');
+  const effDpr3d = dprOf3d();
+  check('DPI: «Экономия» снижает плотность 3D-слоя', effDpr3d < baseDpr3d,
+    `${baseDpr3d} → ${effDpr3d}`);
+  check('DPI: режим доходит до 2D-рендера', game.renderer.sharpness === 'efficient',
+    `2D=${game.renderer.sharpness}, DPR ${game.renderer.dpr}`);
+  game.ui.applySharpness('max');
+  const maxDpr = dprOf3d();
+  check('DPI: «Максимум» поднимает плотность обоих слоёв',
+    maxDpr > baseDpr3d && game.renderer.sharpness === 'max',
+    `3D ${effDpr3d} → ${maxDpr}, 2D DPR ${game.renderer.dpr}`);
+  game.ui.applySharpness('auto');
+  check('DPI: возврат к «Авто» синхронизирует оба слоя',
+    g3.sharpness === 'auto' && game.renderer.sharpness === 'auto');
+  check('DPI: режим сохраняется в настройках', game.engine.settings.sharpness === 'auto');
 
   // Аптечка, зелье, смена оружия и навыки из 3D-HUD
   const cons = game.engine.inventory.consumables;
