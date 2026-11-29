@@ -137,7 +137,7 @@ jobs:
         with:
           tag_name: v1.0.0-build${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: VEXMORA · HUD: ТРИ ОБЛАСТИ · Сборка ${{ github.run_number }}
+          name: "VEXMORA · HUD — ТРИ ОБЛАСТИ · Сборка ${{ github.run_number }}"
           body: |
             ## 🧭 VEXMORA «HUD: ТРИ ОБЛАСТИ» (Android APK, Сборка ${{ github.run_number }})
 
