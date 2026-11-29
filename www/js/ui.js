@@ -58,6 +58,7 @@ export class UIManager {
       bossBarFill: document.getElementById('boss-bar-fill'),
       toastStack: document.getElementById('toast-stack'),
       comboBadge: document.getElementById('combo-badge'),
+      comboBadge3d: document.getElementById('combo-badge3d'),
       btnInteract: document.getElementById('btn-interact'),
       badgeHero: document.getElementById('badge-hero'),
       cdSkill1: document.getElementById('cd-skill-1'),
@@ -449,12 +450,12 @@ export class UIManager {
       this.els.btnInteract.classList.add('hidden');
     }
 
-    // Комбо
-    if (p.comboCount >= 3) {
-      this.els.comboBadge.classList.remove('hidden');
-      this.els.comboBadge.textContent = `🔥 КОМБО ×${p.comboCount}`;
-    } else {
-      this.els.comboBadge.classList.add('hidden');
+    // Комбо: в 2D — плашка слева, в 3D — часть боевой области.
+    // Обновляем оба, чтобы работало в любом режиме и не было рассинхрона.
+    for (const badge of [this.els.comboBadge, this.els.comboBadge3d]) {
+      if (!badge) continue;
+      badge.classList.toggle('hidden', p.comboCount < 3);
+      if (p.comboCount >= 3) badge.textContent = `🔥 КОМБО ×${p.comboCount}`;
     }
 
     // Не более 2 уведомлений одновременно и только в углу экрана

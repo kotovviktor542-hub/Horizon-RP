@@ -463,6 +463,7 @@ export class Game3D {
     bind('btn3d-jump', 'jump');
     bind('btn3d-dodge', 'dodge');
     bind('btn3d-interact', 'interact');
+    bind('btn3d-interact-main', 'interact');
     bind('btn3d-block', 'block');
     bind('btn3d-heal', 'heal');
     bind('btn3d-potion', 'potion');
@@ -1038,13 +1039,21 @@ export class Game3D {
     if (el) el.textContent = `${Math.round(this.fpsSmooth)} FPS`;
     const q = document.getElementById('hud3d-quality');
     if (q) q.textContent = QUALITY_PRESETS[this.quality3d]?.label || '';
-    // Подсветка кнопки взаимодействия, когда рядом есть объект
+    // Кнопка взаимодействия: когда рядом есть объект, над боевым кластером
+    // появляется баннер с его названием. Баннер занимает своё место в потоке
+    // области bottom-right — он не накрывает боевые кнопки и не висит поверх
+    // правой колонки разделов (раньше плавающая кнопка на top:46% ложилась
+    // ровно на неё на низких экранах).
     const interBtn = document.getElementById('btn3d-interact');
-    if (interBtn && this.engine.getNearbyInteractable) {
+    const interBanner = document.getElementById('btn3d-interact-main');
+    if (this.engine.getNearbyInteractable) {
       const inter = this.engine.getNearbyInteractable();
-      interBtn.classList.toggle('hint', !!inter);
-      const lbl = document.getElementById('btn3d-interact-label');
-      if (lbl) lbl.textContent = inter ? 'Взаимодействие' : '';
+      if (interBtn) interBtn.classList.toggle('hint', !!inter);
+      if (interBanner) {
+        interBanner.classList.toggle('hidden', !inter);
+        const txt = document.getElementById('btn3d-interact-text');
+        if (txt && inter) txt.textContent = inter.label || 'Взаимодействовать';
+      }
     }
     // Счётчики аптечек и зелий
     const cons = this.engine.inventory?.consumables || {};

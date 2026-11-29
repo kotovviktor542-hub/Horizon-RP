@@ -225,7 +225,7 @@
     </footer>
 
     <!-- ── Подпись версии ───────────────────────────────────────────── -->
-    <div class="menu-version" id="menu-version">v3.6.0</div>
+    <div class="menu-version" id="menu-version">v3.7.0</div>
 
     <!-- Статус инициализации 3D-сцены: показывается, пока мир строится -->
     <div class="menu-scene-status" id="menu-scene-status">
@@ -430,17 +430,33 @@
       </div>
     </div>
 
-    <!-- ── 3D-управление: компактный стик слева, кластер действий справа ──
-         Раскладка построена на flex/grid: кнопки не позиционируются абсолютными
-         смещениями, поэтому наложение на любом разрешении исключено. -->
+    <!-- ── 3D-управление ────────────────────────────────────────────────
+         Раскладка — CSS Grid из ЧЕТЫРЁХ независимых областей экрана, а не
+         набор абсолютно позиционированных кнопок:
+             ┌──────────────┬──────────────┐
+             │ TOP-LEFT     │ TOP-RIGHT    │  характеристики, карта
+             ├──────────────┼──────────────┤
+             │ (обзор)      │ SIDE-RIGHT   │  рюкзак, журнал, настройки
+             ├──────────────┼──────────────┤
+             │ BOTTOM-LEFT  │ BOTTOM-RIGHT │  стик / бой и способности
+             └──────────────┴──────────────┘
+         Области не пересекаются геометрически: у каждой своя ячейка сетки,
+         поэтому кнопки физически не могут наложиться друг на друга ни на
+         одном разрешении. Отступы учитывают safe-area (вырез, навбар). -->
     <div id="hud3d" class="hud3d hidden">
-      <div id="stick3d-zone" class="stick3d-zone">
-        <div id="stick3d" class="stick3d">
-          <div id="stick3d-knob" class="stick3d-knob"></div>
+      <!-- Область BOTTOM-LEFT: только стик, ничего больше не заходит сюда -->
+      <div class="hud3d-area hud3d-bl">
+        <div id="stick3d-zone" class="stick3d-zone">
+          <div id="stick3d" class="stick3d">
+            <div id="stick3d-knob" class="stick3d-knob"></div>
+          </div>
+          <div class="stick3d-hint">Движение</div>
         </div>
-        <div class="stick3d-hint">Движение</div>
       </div>
 
+      <!-- Область BOTTOM-RIGHT: бой и способности. Здесь же кнопка
+           взаимодействия — она часть боевого блока, а не «поверх всего». -->
+      <div class="hud3d-area hud3d-br">
       <div class="hud3d-right-bottom">
         <!-- 9 способностей: компактная сетка 3×3 -->
         <div class="skills3d" id="skills3d">
@@ -475,7 +491,15 @@
         </div>
       </div>
 
-      <div class="hud3d-top-right">
+      <div id="combo-badge3d" class="combo-badge hidden">🔥 КОМБО ×3</div>
+      <button id="btn3d-interact-main" class="a3d-interact-banner hidden" type="button">
+        <span class="aib-icon" id="btn3d-interact-icon">✋</span>
+        <span class="aib-text" id="btn3d-interact-text">Взаимодействовать</span>
+      </button>
+      </div>
+
+      <!-- Область TOP-RIGHT: мини-карта и метрики, затем колонка разделов -->
+      <div class="hud3d-area hud3d-tr">
         <div class="minimap3d-wrap" id="btn3d-open-map">
           <canvas id="minimap3d" width="108" height="108"></canvas>
           <span id="hud3d-day" class="mm3d-day">☀️ День 1</span>
@@ -484,14 +508,16 @@
           <span id="hud3d-fps">60 FPS</span>
           <span id="hud3d-quality">Высокое</span>
         </div>
-      </div>
 
-      <div class="hud3d-menu">
-        <button class="icon-btn3d" data-open-tab="inventory" title="Арсенал">🎒</button>
-        <button class="icon-btn3d" data-open-tab="hero" title="Герой">⭐</button>
-        <button class="icon-btn3d" data-open-tab="quests" title="Задания">📜</button>
-        <button class="icon-btn3d" data-open-tab="map" title="Карта">🗺️</button>
-        <button class="icon-btn3d" data-open-tab="settings" title="Настройки">⚙️</button>
+        <!-- Разделы: часть правой области, а не отдельный слой «поверх всех».
+             Порядок в потоке задаёт позицию, а не top/right в пикселях. -->
+        <nav class="hud3d-menu" aria-label="Разделы игры">
+          <button class="icon-btn3d" data-open-tab="inventory" title="Арсенал">🎒</button>
+          <button class="icon-btn3d" data-open-tab="hero" title="Герой">⭐</button>
+          <button class="icon-btn3d" data-open-tab="quests" title="Задания">📜</button>
+          <button class="icon-btn3d" data-open-tab="map" title="Карта">🗺️</button>
+          <button class="icon-btn3d" data-open-tab="settings" title="Настройки">⚙️</button>
+        </nav>
       </div>
     </div>
   </div>

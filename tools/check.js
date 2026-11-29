@@ -939,9 +939,16 @@ test('25. 3D-ИНТЕРФЕЙС: разметка и стили 3D-режима 
   assert.ok(/\.skills3d\s*\{[^}]*grid-template-columns:\s*repeat\(3/.test(css),
     'Способности — компактная сетка 3×3');
   assert.ok(css.includes('--hud-opacity'), 'Прозрачность интерфейса должна настраиваться переменной --hud-opacity');
-  assert.ok(/\.minimap3d-wrap\s*\{[^}]*width:\s*84px/.test(css), 'Мини-карта уменьшена');
-  for (const mq of ['max-width: 900px', 'max-width: 700px', 'max-height: 430px', 'max-height: 360px']) {
-    assert.ok(css.includes(mq), `Адаптация HUD под разрешение: нужен media-запрос (${mq})`);
+  assert.ok(/\.minimap3d-wrap\s*\{[^}]*width:\s*calc\(84px/.test(css), 'Мини-карта масштабируется вместе с HUD');
+  // Адаптация теперь не «семь медиа-запросов на каждый размер кнопки», а две
+  // смены компоновки: горизонталь (низкий экран) и портрет.
+  assert.ok(/@media \(max-height: 480px\) and \(min-aspect-ratio: 3\/2\)/.test(css),
+    'Компоновка для низкого горизонтального экрана (телефон на боку)');
+  assert.ok(/@media \(max-aspect-ratio: 1\/1\)/.test(css),
+    'Компоновка для портретной ориентации');
+  // Старые каскадные дубли не должны вернуться: они перебивали друг друга
+  for (const stale of ['@media (max-width: 900px)', '@media (max-width: 700px)', '@media (max-height: 430px)', '@media (max-height: 360px)']) {
+    assert.ok(!css.includes(stale), `Устаревший медиа-дубль ${stale} не должен возвращаться (перебивал позиционирование)`);
   }
   // 2D-слой управления остаётся для устройств без WebGL
   assert.ok(html.includes('id="joystick-zone"') && html.includes('id="btn-attack"'),
@@ -1126,17 +1133,41 @@ test('32. КОМПАКТНЫЙ HUD: кнопки уменьшены, не нае
   for (const s2 of stats) {
     assert.ok(s2.frac < 0.30, `${s2.tag}: кнопки занимают ${(s2.frac * 100).toFixed(1)}% экрана`);
   }
-  // Кнопки действительно уменьшены относительно прежних размеров
+  // Размеры кнопок заданы относительно экрана, а не жёстко в пикселях:
+  // база 74/44/38/96px умножена на --hud-scale (см. .hud3d).
   const rules = css;
-  assert.ok(/\.a3d\.atk \{[^}]*width: 74px/.test(rules), 'Основная атака уменьшена (было 104px)');
-  assert.ok(/\.a3d\.sm \{[^}]*width: 44px/.test(rules), 'Рывок и прыжок уменьшены (было 60px)');
-  assert.ok(/\.a3d\.xs \{[^}]*width: 38px/.test(rules), 'Лечение и защита уменьшены (были 52px)');
-  assert.ok(/\.stick3d \{[^}]*width: 96px/.test(rules), 'Джойстик уменьшен (был 138px)');
+  assert.ok(/\.a3d\.atk \{[^}]*width: calc\(74px \* var\(--hud-scale/.test(rules), 'Основная атака масштабируется от экрана');
+  assert.ok(/\.a3d\.sm \{[^}]*width: calc\(44px \* var\(--hud-scale/.test(rules), 'Рывок и прыжок масштабируются от экрана');
+  assert.ok(/\.a3d\.xs \{[^}]*width: calc\(38px \* var\(--hud-scale/.test(rules), 'Лечение и защита масштабируются от экрана');
+  assert.ok(/\.stick3d \{[^}]*width: calc\(96px \* var\(--hud-scale/.test(rules), 'Джойстик масштабируется от экрана');
+  // Раскладка на сетке областей, а не на абсолютных координатах
+  assert.ok(/\.hud3d \{[^}]*grid-template-areas/.test(rules), 'HUD разложен сеткой из четырёх областей');
+  assert.ok(/\.hud3d-area \.hud3d-br|grid-areas?[\s\S]*bl br/.test(rules), 'Боевая область — отдельная ячейка сетки');
+  assert.ok(/\.hud3d \{[^}]*--hud-scale: clamp\(/.test(rules), 'Единый масштаб HUD считается от высоты экрана');
+  assert.ok(/env\(safe-area-inset-bottom\)/.test(rules), 'Учитывается нижняя навигационная панель Android');
+  // Кнопка взаимодействия больше не висит поверх интерфейса
+  assert.ok(/body\.mode3d \.interact-btn \{ display: none !important; \}/.test(rules),
+    'Плавающая кнопка взаимодействия в 3D скрыта (была поверх разделов)');
+  assert.ok(/\.a3d-interact-banner \{/.test(rules), 'Баннер взаимодействия — часть боевой области');
+  assert.ok(!/body\.mode3d \.interact-btn \{[^}]*top: 46%/.test(rules), 'Нет позиционирования кнопки на 46% высоты');
+  // Ни у одного блока HUD не осталось жёстких top/right в пикселях
+  for (const sel of ['.hud3d-menu', '.minimap3d-wrap', '.stick3d-zone', '.hud3d-right-bottom']) {
+    const re = new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{[^}]*\\n\\s*(top|right):\\s*\\d');
+    assert.ok(!re.test(rules), `${sel} не позиционируется фиксированными координатами`);
+  }
   // Все прежние кнопки и функции на месте
   const html = fs.readFileSync(path.join(rootDir, 'www/index.html'), 'utf8');
   for (const id of ['btn3d-attack', 'btn3d-heavy', 'btn3d-jump', 'btn3d-dodge', 'btn3d-block',
-    'btn3d-heal', 'btn3d-potion', 'btn3d-weapon', 'btn3d-interact']) {
+    'btn3d-heal', 'btn3d-potion', 'btn3d-weapon', 'btn3d-interact', 'btn3d-interact-main']) {
     assert.ok(html.includes(`id="${id}"`), `Кнопка #${id} должна остаться`);
+  }
+  // Обработчики нажатий сохранены у всех кнопок, включая новую кнопку взаимодействия
+  const g3d = fs.readFileSync(path.join(rootDir, 'www/js3d/game/game3d.js'), 'utf8');
+  for (const [id, action] of [['btn3d-attack', 'attack'], ['btn3d-heavy', 'heavy'], ['btn3d-jump', 'jump'],
+    ['btn3d-dodge', 'dodge'], ['btn3d-block', 'block'], ['btn3d-heal', 'heal'],
+    ['btn3d-potion', 'potion'], ['btn3d-weapon', 'weapon'], ['btn3d-interact', 'interact'],
+    ['btn3d-interact-main', 'interact']]) {
+    assert.ok(g3d.includes(`bind('${id}', '${action}')`), `Обработчик #${id} → ${action} на месте`);
   }
   assert.equal((html.match(/class="a3d-skill"/g) || []).length, 9, 'Все 9 способностей на месте');
   assert.equal((html.match(/class="icon-btn3d"/g) || []).length, 5, 'Все 5 кнопок меню на месте');
