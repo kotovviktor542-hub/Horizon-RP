@@ -1448,8 +1448,15 @@ export class UIManager {
       eng.saveGame(true);
       this.closeModal();
       this.els.hud.classList.add('hidden');
-      this.els.titleScreen.classList.remove('hidden');
-      this.refreshTitleScreen();
+      // Возврат в главное меню: титул теперь не карточка, а панель поверх
+      // 3D-сцены. Мало показать title-screen — нужно вернуть состояние меню
+      // (профиль, скрытые разделы) и включить сцену, иначе экран остаётся
+      // пустым. За это отвечает onReturnToTitle из main.js.
+      if (typeof this.onReturnToTitle === 'function') this.onReturnToTitle();
+      else {
+        this.els.titleScreen.classList.remove('hidden');
+        this.refreshTitleScreen();
+      }
     });
   }
 }

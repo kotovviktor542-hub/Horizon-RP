@@ -198,6 +198,28 @@ check('ИГРАТЬ: внешность из меню передана геро�
   JSON.stringify(window.PLAYER_LOOK));
 check('ИГРАТЬ: сохранение не потеряно', game.engine.hasSave());
 
+
+// ── Возврат в меню из игры ──────────────────────────────────────────────
+// Кнопка «На главный экран» в настройках игры должна возвращать полноценное
+// меню: панель кнопок, профиль и 3D-сцену, а не пустой экран.
+console.log('\n=== Возврат в меню из игры ===');
+game.ui.openModal('settings');
+await new Promise(r => setTimeout(r, 60));
+const exitBtn = doc.getElementById('btn-exit-title');
+check('В настройках игры есть возврат на главный экран', !!exitBtn);
+exitBtn?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+await new Promise(r => setTimeout(r, 400));
+check('Возврат: титульный экран снова виден',
+  !doc.getElementById('title-screen').classList.contains('hidden'));
+check('Возврат: HUD игры скрыт', doc.getElementById('hud').classList.contains('hidden'));
+check('Возврат: меню активно', game.menu.visible === true);
+check('Возврат: игровая логика на паузе', game.engine.paused === true);
+check('Возврат: панель кнопок не в «ушедшем» состоянии',
+  !doc.getElementById('menu-panel').classList.contains('is-behind'));
+check('Возврат: разделы закрыты', !game.menu.activeScreen);
+check('Возврат: профиль обновлён', !!doc.getElementById('menu-badge-level').textContent);
+check('После возврата меню не падает', errors.length === 0, errors.slice(0, 2).join(' | '));
+
 check('Без ошибок в консоли', errors.length === 0, errors.slice(0, 2).join(' | '));
 console.log(ok && errors.length === 0 ? '\nГЛАВНОЕ МЕНЮ: всё работает' : '\nГЛАВНОЕ МЕНЮ: есть провалы');
 process.exit(ok && errors.length === 0 ? 0 : 1);

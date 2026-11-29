@@ -58,6 +58,8 @@ const menu = new MainMenu({
   onQuit: () => hintClose()
 });
 menu.build();
+ui.onReturnToTitle = () => { returnToTitle(); };
+ui.menu = menu;
 let titleScene = null;
 let starting = false;
 let titleSceneState = 'idle';      // idle | loading | ready | failed
@@ -175,6 +177,31 @@ async function startGameFromMenu(loadSaved) {
       pendingTab = null;
       setTimeout(() => ui.openModal(tab), 260);
     }
+  }
+}
+
+// Возврат из игры в главное меню (кнопка «На главный экран» в настройках).
+// Игровой мир остаётся в памяти — вернувшись, игрок продолжит с того же места;
+// меню заново показывает панель, обновляет профиль и поднимает 3D-сцену.
+async function returnToTitle() {
+  if (starting) return;
+  try { engine.saveGame(true); } catch { /* сохранение не критично */ }
+  engine.paused = true;
+  document.getElementById('title-screen')?.classList.remove('hidden');
+  document.getElementById('hud')?.classList.add('hidden');
+  document.body.classList.remove('mode3d');
+  document.body.classList.add('mode3d-menu');
+  menu.setVisible(true);
+  menu.refresh();
+  ui.game3d = null;
+  if (mode3d && game3d) {
+    // 3D-движок игры уходит в паузу: его кадры меню не нужны
+    try { game3d.pause?.(); } catch { /* у движка может не быть паузы */ }
+  }
+  const scene = await loadTitleScene();
+  if (scene) {
+    scene.paused = false;
+    scene.syncHeroEquipment(true);
   }
 }
 
