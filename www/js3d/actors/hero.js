@@ -565,11 +565,37 @@ export class Hero3D {
   }
 
   // Голова: череп, лицо, волосы, шлем (сменная экипировка)
+  // Пересборка головы: нужна, когда игрок меняет причёску или бороду в меню.
+  // Удаляем только «лицо и волосы» — скелет, тело и броня остаются на месте,
+  // поэтому анимация не сбивается.
+  rebuildHead() {
+    const head = this.parts.head;
+    if (!head || !this.materials) return;
+    // Состояние шлема переживает пересборку: _buildHead создаёт его заново
+    // скрытым, и без этого надетый шлем «слетал» при смене причёски.
+    const helmetOn = !!this.parts.helmet?.visible;
+    const helmetColor = this.parts.helmet?.userData?.baseColor?.getHex?.() ?? null;
+    const drop = [];
+    head.traverse((o) => {
+      if (o === head) return;
+      if (o.isMesh && (o.userData.facePart || o.name === 'hair' || o.name === 'beard')) drop.push(o);
+    });
+    for (const m of drop) {
+      m.parent?.remove(m);
+      m.geometry?.dispose?.();
+    }
+    if (this.parts.hair) this.parts.hair = null;
+    if (this.parts.beard) this.parts.beard = null;
+    this._buildHead(head, this.materials);
+    if (helmetOn) this.setHelmet(true, helmetColor);
+  }
+
   _buildHead(head, M) {
     const skull = new THREE.Mesh(skullProfile(16), M.faceSkin);
     skull.position.y = -0.020;
     skull.castShadow = true;
     skull.name = 'skull';
+    skull.userData.facePart = true;
     head.add(skull);
 
     // Глаза: яблоко + радужка + зрачок + блик; веки поверх
@@ -630,6 +656,15 @@ export class Hero3D {
     head.add(helmetMesh);
     this.parts.helmet = helmetMesh;
     this.parts.hairGroup = hairMesh;
+
+    // Всё, что относится к лицу и волосам, помечаем одним флагом: по нему
+    // пересборка головы (смена причёски в меню) удаляет только эти меши и не
+    // трогает шлем.
+    for (const child of head.children) {
+      if (child === helmetMesh) continue;
+      child.userData.facePart = true;
+      child.traverse?.((o) => { o.userData.facePart = true; });
+    }
   }
 
   // Склейка статических мешей внутри одного родителя с общим материалом.

@@ -9,9 +9,11 @@ import { Renderer } from './sprites.js';
 import { InputController } from './input.js';
 import { UIManager } from './ui.js';
 import { runStudioIntro } from './studio-intro.js';
+import { MainMenu } from './menu.js';
 
 const canvas2d = document.getElementById('game-canvas');     // 2D-слой (титул, мини-карта, фолбэк)
 const canvas3d = document.getElementById('game-canvas-3d');  // WebGL-слой (основной режим)
+const titleCanvas = document.getElementById('title-canvas-3d'); // WebGL-фон меню
 const minimap = document.getElementById('minimap-canvas');
 const loading3d = document.getElementById('loading3d');
 const loadFill = document.getElementById('load3d-fill');
@@ -26,6 +28,40 @@ renderer.setSharpness?.(engine.settings.sharpness || 'auto');
 const ui = new UIManager(engine, renderer);
 
 engine.paused = true;
+
+// ── Главное меню ──────────────────────────────────────────────────────────
+// Живой титул: 3D-локация, герой в полный рост, медленная камера. Сцена
+// поднимается лениво (после заставки), чтобы первый кадр меню был мгновенным,
+// даже если WebGL на телефоне холодный.
+// Внешность из меню: герой игры (в 3D и в HUD-портрете) должен родиться с той
+// причёской и бородой, которую игрок выбрал в разделе ПЕРСОНАЖ. MainMenu читает
+// её из localStorage, поэтому облик переживает перезапуск приложения.
+try {
+  window.PLAYER_LOOK = JSON.parse(localStorage.getItem('vexmora_player_look_v1') || 'null') || undefined;
+} catch { window.PLAYER_LOOK = undefined; }
+
+const menu = new MainMenu({
+  engine,
+  ui,
+  onStart: (loadSaved) => startGameFromMenu(loadSaved),
+  onOpenGameTab: (tab) => {
+    // «Полный арсенал» из меню: если игра уже была запущена — возвращаемся в
+    // неё с открытой вкладкой, иначе стартуем сессию и открываем вкладку там.
+    menu.setVisible(false);
+    if (!engine.paused) {
+      ui.openModal(tab);
+      return;
+    }
+    pendingTab = tab;
+    startGameFromMenu(false);
+  },
+  onQuit: () => hintClose()
+});
+menu.build();
+let titleScene = null;
+let starting = false;
+let titleSceneState = 'idle';      // idle | loading | ready | failed
+let pendingTab = null;
 
 // ── Ввод (2D-слой: клавиатура + джойстик; в 3D клавиатуру ведёт Game3D) ──
 const input = new InputController({
@@ -59,6 +95,102 @@ const input = new InputController({
     }
   }
 });
+
+// ── 3D-сцена главного меню ────────────────────────────────────────────────
+// Грузится отдельно от игрового Game3D: меню не должно ждать весь мир.
+// Если WebGL нет или сцена упала — под меню остаётся 2D-титул (как раньше),
+// а кнопки работают в любом случае.
+async function loadTitleScene() {
+  if (titleSceneState === 'loading' || titleSceneState === 'ready') return titleScene;
+  if (!webglAvailable || forcedMode === '2d') {
+    titleSceneState = 'failed';
+    menu.failStatus('2D-режим: 3D-фон недоступен');
+    return null;
+  }
+  titleSceneState = 'loading';
+  menu.showStatus('Сборка мира…');
+  try {
+    const mod = await import('../js3d/ui/title-scene.js');
+    const scene = new mod.TitleScene(engine, {
+      canvas: titleCanvas,
+      rendererFactory: window.__VEXMORA_RENDERER_FACTORY || null
+    });
+    await scene.init((pct, text) => menu.showStatus(text || 'Сборка мира…'));
+    titleScene = scene;
+    titleSceneState = 'ready';
+    document.body.classList.add('mode3d-menu');
+    titleCanvas.classList.add('is-live');
+    menu.setScene(scene);
+    menu.hideStatus();
+    window.__vexmoraTitleScene = scene;
+    return scene;
+  } catch (err) {
+    console.warn('[VEXMORA] 3D-сцена меню недоступна, остаётся 2D-титул:', err?.message);
+    titleSceneState = 'failed';
+    titleScene = null;
+    titleCanvas.classList.remove('is-live');
+    document.body.classList.remove('mode3d-menu');
+    menu.failStatus('3D-фон недоступен — меню работает');
+    setTimeout(() => menu.hideStatus(), 3200);
+    return null;
+  }
+}
+
+// Запуск игры из меню: переиспользует прежний путь старта (enable3D → ui.startGame),
+// поэтому сохранения, инвентарь и прогресс ведут себя ровно как раньше.
+async function startGameFromMenu(loadSaved) {
+  if (starting) return;
+  starting = true;
+  menu.beforeStart();
+  if (loadSaved && !engine.hasSave()) {
+    // «Продолжить» без сохранения не должно запускать пустой мир
+    menu.refresh();
+    starting = false;
+    return;
+  }
+  // Титульная сцена уходит в паузу: её кадры больше не нужны, а память она
+  // не держит — при возврате в меню просто включится снова.
+  // Облик игрока применяем до сборки героя в мире
+  window.PLAYER_LOOK = menu.look;
+  // Титульную сцену освобождаем ПЕРЕД стартом игры: её WebGL-контекст,
+  // геометрия и текстуры телефону больше не нужны, а память под мир
+  // понадобится целиком. Вернувшись в меню (перезапуск приложения), сцена
+  // соберётся заново.
+  if (titleScene) {
+    try { titleScene.dispose(); } catch { /* уже освобождена */ }
+    titleScene = null;
+    titleSceneState = 'idle';
+  }
+  titleCanvas.classList.remove('is-live');
+  document.body.classList.remove('mode3d-menu');
+  menu.setVisible(false);
+  input.resetAll();
+  try {
+    await startGame(!!loadSaved);
+  } finally {
+    starting = false;
+    // Открытие вкладки, запрошенной из меню (например «Полный арсенал»)
+    if (pendingTab) {
+      const tab = pendingTab;
+      pendingTab = null;
+      setTimeout(() => ui.openModal(tab), 260);
+    }
+  }
+}
+
+// Закрытие приложения: честный выход для APK/браузера. В вебе window.close()
+// почти всегда заблокирован, поэтому показываем экран «можно закрыть».
+function hintClose() {
+  if (document.getElementById('menu-close-hint')) return;
+  const el = document.createElement('div');
+  el.id = 'menu-close-hint';
+  el.className = 'menu-close-hint';
+  el.innerHTML = '<div class="mch-card"><div class="mch-title">VEXMORA ЗАКРЫТА</div>'
+    + '<p class="mch-text">Прогресс сохранён. Вкладку можно закрыть.</p></div>';
+  document.body.appendChild(el);
+  setTimeout(() => { el.classList.add('is-gone'); setTimeout(() => el.remove(), 500); }, 2600);
+}
+window.__vexmoraQuit = () => hintClose();
 
 // ── Проверка WebGL ────────────────────────────────────────────────────────
 function hasWebGL() {
@@ -257,16 +389,6 @@ async function startGame(loadSaved) {
   ui.startGame(loadSaved);
 }
 
-document.getElementById('btn-new-game')?.addEventListener('click', () => {
-  input.resetAll();
-  startGame(false);
-});
-
-document.getElementById('btn-continue-game')?.addEventListener('click', () => {
-  input.resetAll();
-  startGame(true);
-});
-
 // ── Главный цикл: движок → 3D-рендер (или 2D-рендер как фолбэк) ──────────
 // Пока висит заставка VEXMORA STUDIO, титульный фон не перерисовывается:
 // он всё равно закрыт непрозрачным слоем.
@@ -274,6 +396,14 @@ let introOver = false;
 let lastTime = performance.now();
 let fpsSmooth = 60;
 let hudTick = 0;
+
+// Ресайз (поворот телефона, смена окна): у меню своя компоновка — в портрете
+// герой по центру, в горизонтали уходит вправо, а панель — в колонку.
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', () => {
+    if (titleScene?.ready) titleScene.resize();
+  });
+}
 
 function loop(now) {
   const rawDt = Math.max(0.001, (now - lastTime) / 1000);
@@ -302,9 +432,16 @@ function loop(now) {
       game3d.render(0.016);
     }
     if (!game3d.running) game3d.start();
-  } else if (!introOver && document.getElementById('title-screen') && !document.getElementById('title-screen').classList.contains('hidden')) {
-    // Заставка VEXMORA STUDIO перекрывает титул: кадр не рисуем, чтобы не
-    // тратить GPU на пиксели, которые всё равно закрыты непрозрачным слоем
+  } else if (document.getElementById('title-screen') && !document.getElementById('title-screen').classList.contains('hidden')) {
+    // Главное меню: свой лёгкий 3D-кадр — живой фон, герой и камера.
+    // Пока идёт заставка VEXMORA STUDIO, кадры не рисуем: она непрозрачна,
+    // и пиксели под ней всё равно не видны.
+    if (!introOver) {
+      // ждём конца заставки
+    } else if (titleScene && titleScene.ready) {
+      titleScene.update(Math.min(rawDt, 0.05));
+      titleScene.render();
+    }
   } else if (document.getElementById('title-screen').classList.contains('hidden') || !webglAvailable) {
     // Резервный 2D-режим: рисуем игру классическим рендерером
     renderer.render(engine);
@@ -325,6 +462,9 @@ function loop(now) {
 const intro = runStudioIntro(() => {
   introOver = true;
   document.body.classList.add('intro-done');
+  // Мир под меню собираем сразу после заставки: к моменту, когда игрок
+  // прочитает логотип, фон уже живой.
+  loadTitleScene();
 });
 
 // Титульный фон рисуем сразу: он нужен под заставкой и после неё, а
@@ -344,6 +484,9 @@ if (webglAvailable) {
 
 window.__vexmoraGame = {
   engine, renderer, ui, input,
+  menu,                         // главное меню (см. js/menu.js)
+  get titleScene() { return titleScene; },
+  get titleSceneState() { return titleSceneState; },
   // Отладочные хуки (используются автотестами стартового экрана)
   debug: { showLoading, hideLoading, setLoading },
   get game3d() { return game3d; },
