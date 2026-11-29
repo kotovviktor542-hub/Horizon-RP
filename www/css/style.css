@@ -10,6 +10,18 @@
   --xp: #a855f7;
   --text: #f8fafc;
   --muted: #94a3b8;
+
+  /* Единица масштаба интерфейса — 1/760 высоты экрана (0.1316vh).
+     Объявлена в :root, а не только в .hud3d: комбо-бейдж и кнопка
+     взаимодействия лежат в 2D-слое #hud, снаружи контейнера 3D-HUD, и
+     тоже используют эти размеры. Иначе у них не определилась бы длина. */
+  --hud-u: 0.1316vh;
+
+  /* Safe-area — тоже глобально: используется и в 2D, и в 3D. */
+  --safe-t: max(8px, env(safe-area-inset-top));
+  --safe-b: max(10px, env(safe-area-inset-bottom));
+  --safe-l: max(10px, env(safe-area-inset-left));
+  --safe-r: max(10px, env(safe-area-inset-right));
 }
 
 * {
@@ -421,6 +433,11 @@ html, body {
 
 .minimap-wrap {
   position: relative;
+  /* Потолок по размеру канваса: 2D-карта не должна растягиваться ни при
+     каком содержимом или ошибке в размерах. */
+  max-width: 92px;
+  max-height: 92px;
+  flex: 0 0 auto;
   border-radius: 10px;
   overflow: hidden;
   border: 2px solid rgba(148, 163, 184, 0.48);
@@ -534,8 +551,8 @@ html, body {
 body.mode3d .combo-badge {
   position: static;
   align-self: flex-end;
-  padding: calc(4px * var(--hud-scale, 1)) calc(10px * var(--hud-scale, 1));
-  font-size: calc(12px * var(--hud-scale, 1));
+  padding: clamp(3px, calc(4 * var(--hud-u)), 4px) clamp(6px, calc(10 * var(--hud-u)), 10px);
+  font-size: clamp(8px, calc(12 * var(--hud-u)), 12px);
   border-radius: 999px;
 }
 
@@ -1103,7 +1120,7 @@ body.mode2d .hud3d { display: none !important; }
    │ bottom-left   │ bottom-right  │  стик · бой и способности
    └───────────────┴───────────────┘
 
-   Размеры кнопок считаются от ВЫСОТЫ экрана (--hud-scale), а не от ширины:
+   Размеры кнопок считаются от ВЫСОТЫ экрана (--hud-u), а не от ширины:
    на телефоне в горизонтали высота 360–430px — именно она ограничивает, и
    от неё же зависит, влезет ли блок в свою ячейку. */
 .hud3d {
@@ -1122,18 +1139,12 @@ body.mode2d .hud3d { display: none !important; }
   --hud-btn-solid: rgba(18, 26, 42, 0.72);
   --hud-border: rgba(160, 195, 245, 0.42);
 
-  /* Безопасные зоны: вырез камеры, скругления, навигационная панель Android.
-     env() подставляется системой; максимум — чтобы на устройствах без выреза
-     оставался обычный отступ 8–10px. */
-  --safe-t: max(8px, env(safe-area-inset-top));
-  --safe-b: max(10px, env(safe-area-inset-bottom));
-  --safe-l: max(10px, env(safe-area-inset-left));
-  --safe-r: max(10px, env(safe-area-inset-right));
+  /* Безопасные зоны и --hud-u объявлены в :root (см. начало файла) —
+     они нужны и 2D-слою, который лежит вне контейнера 3D-HUD. */
 
-  /* Единый масштаб интерфейса от высоты экрана: 1.0 на 720p, 0.72 на 360p.
-     Все размеры кнопок ниже умножены на него — блок целиком сжимается
-     вместе с экраном и остаётся в своей ячейке. */
-  --hud-scale: clamp(0.68, calc(100vh / 760), 1.1);
+  /* Единица масштаба (--hud-u) объявлена в :root — см. пояснение в начале
+     файла. Здесь только напоминание: это ДЛИНА, а не безразмерный
+     множитель, иначе clamp() отвергается и размеры пропадают. */
 
   display: grid;
   grid-template-columns: 1fr auto;
@@ -1173,7 +1184,7 @@ body.mode2d .hud3d { display: none !important; }
   flex-direction: column;
   align-items: flex-end;
   justify-content: flex-start;
-  gap: calc(4px * var(--hud-scale));
+  gap: clamp(3px, calc(4 * var(--hud-u)), 4px);
   overflow: hidden;              /* колонка никогда не вылезает из ячейки */
 }
 .hud3d-bl {
@@ -1187,7 +1198,7 @@ body.mode2d .hud3d { display: none !important; }
   align-self: end;
   flex-direction: column;
   align-items: flex-end;
-  gap: calc(6px * var(--hud-scale));
+  gap: clamp(4px, calc(6 * var(--hud-u)), 6px);
   max-width: 60vw;               /* не дотягивается до стика */
 }
 
@@ -1198,8 +1209,8 @@ body.mode2d .hud3d { display: none !important; }
   /* В сетке: позицию задаёт ячейка bottom-left, отступы — padding контейнера
      (они уже включают safe-area). Фиксированных left/bottom больше нет. */
   position: relative;
-  width: calc(136px * var(--hud-scale, 1));
-  height: calc(136px * var(--hud-scale, 1));
+  width: clamp(88px, calc(136 * var(--hud-u)), 136px);
+  height: clamp(88px, calc(136 * var(--hud-u)), 136px);
   pointer-events: auto;
   touch-action: none;
   display: flex;
@@ -1249,7 +1260,7 @@ body.mode2d .hud3d { display: none !important; }
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: calc(8px * var(--hud-scale, 1));
+  gap: clamp(5px, calc(8 * var(--hud-u)), 8px);
   pointer-events: none;
   max-width: 100%;
 }
@@ -1257,19 +1268,23 @@ body.mode2d .hud3d { display: none !important; }
 /* Способности: сетка 3×3, компактные плитки */
 .skills3d {
   display: grid;
-  grid-template-columns: repeat(3, var(--sk3, 34px));
-  gap: 5px;
+  /* Колонки и плитки — ОДНА формула. Раньше здесь стоял var(--sk3, 34px)
+     без объявления переменной: колонки всегда были 34px, а плитки
+     масштабировались, и сетка расходилась с содержимым. */
+  --sk3: clamp(23px, calc(36 * var(--hud-u)), 36px);
+  grid-template-columns: repeat(3, var(--sk3));
+  gap: clamp(3px, calc(5 * var(--hud-u)), 5px);
   pointer-events: auto;
 }
 .a3d-skill {
   position: relative;
-  width: var(--sk3, 34px);
-  height: var(--sk3, 34px);
+  width: var(--sk3, clamp(23px, calc(36 * var(--hud-u)), 36px));
+  height: var(--sk3, clamp(23px, calc(36 * var(--hud-u)), 36px));
   border-radius: 9px;
   border: 1px solid var(--hud-border);
   background: var(--hud-btn-solid);
   color: #e7eefb;
-  font-size: calc(var(--sk3, 34px) * 0.44);
+  font-size: calc(var(--sk3, clamp(23px, calc(36 * var(--hud-u)), 36px)) * 0.44);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1426,9 +1441,17 @@ body.mode2d .hud3d { display: none !important; }
 }
 .minimap3d-wrap {
   position: relative;
-  width: calc(84px * var(--hud-scale, 1));
-  height: calc(84px * var(--hud-scale, 1));
+  width: clamp(55px, calc(84 * var(--hud-u)), 84px);
+  height: clamp(55px, calc(84 * var(--hud-u)), 84px);
+  /* Страховка: даже если какая-то переменная окажется невалидной и width
+     отбросится, потолок не даст карте растянуться по содержимому канваса.
+     Именно так она однажды заняла весь экран. */
+  max-width: clamp(55px, calc(84 * var(--hud-u)), 84px);
+  max-height: clamp(55px, calc(84 * var(--hud-u)), 84px);
+  min-width: 55px;
+  min-height: 55px;
   flex: 0 0 auto;
+  align-self: flex-start;
   border-radius: 11px;
   overflow: hidden;
   border: 1.5px solid var(--hud-border);
@@ -1436,7 +1459,14 @@ body.mode2d .hud3d { display: none !important; }
   background: rgba(10, 16, 26, 0.55);
   opacity: var(--hud-opacity);
 }
-#minimap3d { width: 100%; height: 100%; display: block; }
+#minimap3d {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
 .mm3d-day {
   position: absolute;
   left: 0;
@@ -1469,17 +1499,17 @@ body.mode2d .hud3d { display: none !important; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: calc(5px * var(--hud-scale, 1));
+  gap: clamp(3px, calc(5 * var(--hud-u)), 5px);
   pointer-events: auto;
   flex: 0 0 auto;
 }
 .icon-btn3d {
-  width: calc(36px * var(--hud-scale, 1));
-  height: calc(36px * var(--hud-scale, 1));
+  width: clamp(23px, calc(36 * var(--hud-u)), 36px);
+  height: clamp(23px, calc(36 * var(--hud-u)), 36px);
   min-width: 28px;
   min-height: 28px;
-  border-radius: calc(10px * var(--hud-scale, 1));
-  font-size: calc(17px * var(--hud-scale, 1));
+  border-radius: clamp(6px, calc(10 * var(--hud-u)), 10px);
+  font-size: clamp(11px, calc(17 * var(--hud-u)), 17px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1503,7 +1533,7 @@ body.mode2d .hud3d { display: none !important; }
    из-за этого на низких экранах колонка разделов сползала на кнопку
    взаимодействия.
 
-   Теперь размеры считаются ОДНОЙ формулой от высоты экрана (--hud-scale в
+   Теперь размеры считаются ОДНОЙ формулой от высоты экрана (--hud-u в
    .hud3d), а положение задаёт сетка. Media-запросы остались только там, где
    меняется не размер, а САМА компоновка — их два, и они не пересекаются:
 
@@ -1516,37 +1546,37 @@ body.mode2d .hud3d { display: none !important; }
 /* Размеры боевых кнопок — от высоты экрана, а не от ширины: в горизонтали
    именно высота ограничивает компоновку. */
 .a3d.xs {
-  width: calc(38px * var(--hud-scale, 1));
-  height: calc(38px * var(--hud-scale, 1));
-  font-size: calc(16px * var(--hud-scale, 1));
+  width: clamp(25px, calc(38 * var(--hud-u)), 38px);
+  height: clamp(25px, calc(38 * var(--hud-u)), 38px);
+  font-size: clamp(10px, calc(16 * var(--hud-u)), 16px);
 }
 .a3d.sm {
-  width: calc(44px * var(--hud-scale, 1));
-  height: calc(44px * var(--hud-scale, 1));
-  font-size: calc(18px * var(--hud-scale, 1));
+  width: clamp(29px, calc(44 * var(--hud-u)), 44px);
+  height: clamp(29px, calc(44 * var(--hud-u)), 44px);
+  font-size: clamp(12px, calc(18 * var(--hud-u)), 18px);
 }
 .a3d.med {
-  width: calc(58px * var(--hud-scale, 1));
-  height: calc(58px * var(--hud-scale, 1));
-  font-size: calc(21px * var(--hud-scale, 1));
+  width: clamp(38px, calc(58 * var(--hud-u)), 58px);
+  height: clamp(38px, calc(58 * var(--hud-u)), 58px);
+  font-size: clamp(14px, calc(21 * var(--hud-u)), 21px);
 }
 .a3d.atk {
-  width: calc(74px * var(--hud-scale, 1));
-  height: calc(74px * var(--hud-scale, 1));
-  font-size: calc(27px * var(--hud-scale, 1));
+  width: clamp(48px, calc(74 * var(--hud-u)), 74px);
+  height: clamp(48px, calc(74 * var(--hud-u)), 74px);
+  font-size: clamp(18px, calc(27 * var(--hud-u)), 27px);
 }
 .a3d-skill {
-  width: calc(36px * var(--hud-scale, 1));
-  height: calc(36px * var(--hud-scale, 1));
-  font-size: calc(16px * var(--hud-scale, 1));
+  width: clamp(23px, calc(36 * var(--hud-u)), 36px);
+  height: clamp(23px, calc(36 * var(--hud-u)), 36px);
+  font-size: clamp(10px, calc(16 * var(--hud-u)), 16px);
 }
 .stick3d {
-  width: calc(96px * var(--hud-scale, 1));
-  height: calc(96px * var(--hud-scale, 1));
+  width: clamp(62px, calc(96 * var(--hud-u)), 96px);
+  height: clamp(62px, calc(96 * var(--hud-u)), 96px);
 }
 .stick3d-knob {
-  width: calc(42px * var(--hud-scale, 1));
-  height: calc(42px * var(--hud-scale, 1));
+  width: clamp(27px, calc(42 * var(--hud-u)), 42px);
+  height: clamp(27px, calc(42 * var(--hud-u)), 42px);
 }
 
 /* Низкий экран в горизонтали (телефон на боку, 360–430dp высоты).
@@ -1554,13 +1584,10 @@ body.mode2d .hud3d { display: none !important; }
    заметно ниже, целиком влезает в правую ячейку и не поднимается к центру. */
 @media (max-height: 480px) and (min-aspect-ratio: 3/2) {
   .skills3d {
-    grid-template-columns: repeat(5, calc(34px * var(--hud-scale, 1)));
-    gap: calc(4px * var(--hud-scale, 1));
+    grid-template-columns: repeat(5, clamp(22px, calc(34 * var(--hud-u)), 34px));
+    gap: clamp(3px, calc(4 * var(--hud-u)), 4px);
   }
-  .a3d-skill {
-    width: calc(34px * var(--hud-scale, 1));
-    height: calc(34px * var(--hud-scale, 1));
-  }
+  .a3d-skill { --sk3: clamp(22px, calc(34 * var(--hud-u)), 34px); }
   /* Утилиты — в один ряд: heal, potion, block, weapon, interact */
   .utility3d { grid-template-columns: repeat(5, auto); }
   .mm3d-meta { display: none; }      /* метрики жертвуем ради места */
@@ -1578,7 +1605,7 @@ body.mode2d .hud3d { display: none !important; }
   }
   .hud3d-menu {
     flex-direction: row;
-    gap: calc(4px * var(--hud-scale, 1));
+    gap: clamp(3px, calc(4 * var(--hud-u)), 4px);
   }
   /* Мини-карта и ряд разделов — в одну строку: карта справа, ряд левее */
   .hud3d-tr {
@@ -1588,7 +1615,7 @@ body.mode2d .hud3d { display: none !important; }
       'menu map'
       'meta meta';
     align-items: start;
-    gap: calc(5px * var(--hud-scale, 1)) calc(6px * var(--hud-scale, 1));
+    gap: clamp(3px, calc(5 * var(--hud-u)), 5px) clamp(4px, calc(6 * var(--hud-u)), 6px);
   }
   .hud3d-tr .minimap3d-wrap { grid-area: map; }
   .hud3d-tr .hud3d-menu { grid-area: menu; }
@@ -1632,14 +1659,14 @@ body.mode2d .hud3d { display: none !important; }
   .fight3d {
     flex-direction: column;
     align-items: flex-end;
-    gap: calc(5px * var(--hud-scale, 1));
+    gap: clamp(3px, calc(5 * var(--hud-u)), 5px);
   }
 
   /* Стик в портрете компактнее: внизу справа теперь колонка боя, и они
      не должны делить одну зону. */
   .stick3d-zone {
-    width: calc(116px * var(--hud-scale, 1));
-    height: calc(116px * var(--hud-scale, 1));
+    width: clamp(75px, calc(116 * var(--hud-u)), 116px);
+    height: clamp(75px, calc(116 * var(--hud-u)), 116px);
   }
 }
 
@@ -1809,7 +1836,7 @@ body.mode3d .toast-stack {
   body.mode3d .toast-stack { top: calc(max(8px, env(safe-area-inset-top)) + 128px); }
 }
 /* Колонка разделов в 3D: положение и размеры задаёт область .hud3d-tr
-   (поток + --hud-scale). Здесь только направление — колонка, не ряд. */
+   (поток + --hud-u). Здесь только направление — колонка, не ряд. */
 body.mode3d .hud3d-menu {
   flex-direction: column;
   flex-wrap: nowrap;
@@ -1853,14 +1880,14 @@ body.mode3d .interact-btn { display: none !important; }
 .a3d-interact-banner {
   display: flex;
   align-items: center;
-  gap: calc(6px * var(--hud-scale, 1));
-  padding: calc(6px * var(--hud-scale, 1)) calc(12px * var(--hud-scale, 1));
+  gap: clamp(4px, calc(6 * var(--hud-u)), 6px);
+  padding: clamp(4px, calc(6 * var(--hud-u)), 6px) clamp(8px, calc(12 * var(--hud-u)), 12px);
   border-radius: 999px;
   border: 1.5px solid rgba(255, 220, 130, 0.9);
   background: linear-gradient(150deg, rgba(251, 191, 36, 0.95), rgba(217, 119, 6, 0.95));
   color: #1a1206;
   font-family: inherit;
-  font-size: calc(12px * var(--hud-scale, 1));
+  font-size: clamp(8px, calc(12 * var(--hud-u)), 12px);
   font-weight: 900;
   letter-spacing: 0.4px;
   pointer-events: auto;

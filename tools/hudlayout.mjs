@@ -118,24 +118,48 @@ function resolveVar(rules, name, w, h, fallback) {
  * повторяет эту сетку: считаются прямоугольники ВСЕХ блоков, какие есть на
  * экране, включая кнопку взаимодействия, комбо и тосты.
  *
- * Размеры берутся из CSS как есть, включая calc(... * var(--hud-scale)).
+ * Размеры берутся из CSS как есть: clamp(min, calc(N * var(--hud-u)), max).
  */
-export function layout(rules, w, h) {
-  const num = (v, fb) => {
-    if (v == null) return fb;
-    const str = String(v);
-    // calc(36px * var(--hud-scale, 1)) → база 36; масштаб учитываем отдельно
-    const m = /(-?\d+(?:\.\d+)?)px/.exec(str);
-    return m ? Number(m[1]) : fb;
-  };
+export function layout(rules, w, h, errors = []) {
   const cl = (v, a, b) => Math.max(a, Math.min(b, v));
 
-  // ── Масштаб: единая формула от высоты экрана (clamp в .hud3d) ──
-  const scaleRaw = String(resolveValue(rules, '.hud3d', '--hud-scale', w, h, ''));
-  let scale = cl(h / 760, 0.68, 1.1);
-  const sc = /clamp\(\s*([\d.]+)\s*,\s*[^,]+,\s*([\d.]+)\s*\)/.exec(scaleRaw);
-  if (sc) scale = cl(h / 760, Number(sc[1]), Number(sc[2]));
-  const S = (base) => num(base, 0) * scale;
+  // ── Единица масштаба HUD из CSS: --hud-u: 0.1316vh ────────────────────
+  // ВАЖНО: прежняя версия модели считала масштаб САМА
+  // (clamp(h/760, 0.68, 1.1)) и поэтому не замечала, что в CSS стоит
+  // невалидное выражение clamp(0.68, calc(100vh / 760), 1.1), где число
+  // смешано с длиной. Браузер отбрасывал всё объявление, у мини-карты
+  // пропадали width/height — и она растягивалась на весь экран, а тест
+  // оставался зелёным. Теперь выражение ЧИТАЕТСЯ из CSS и вычисляется.
+  // --hud-u объявлена в :root (нужна и 2D-слою), поэтому читаем оттуда;
+  // запасной путь — .hud3d, если переменную когда-нибудь вернут туда.
+  const uRaw = String(resolveValue(rules, [':root', '.hud3d'], '--hud-u', w, h, ''));
+  const uMatch = /^\s*([\d.]+)vh\s*$/.exec(uRaw);
+  if (!uMatch) {
+    throw new Error(`--hud-u в CSS не найдена или неверна: "${uRaw}"`);
+  }
+  const u = Number(uMatch[1]) * h / 100;   // одна единица HUD в пикселях
+
+  // Вычисление CSS-длины: px | clamp(min, calc(N * var(--hud-u)), max)
+  const evalLen = (expr, fb) => {
+    if (expr == null) return fb;
+    const str = String(expr).trim();
+    const plain = /^(-?[\d.]+)px$/.exec(str);
+    if (plain) return Number(plain[1]);
+    const cl2 = /^clamp\(\s*(-?[\d.]+)px\s*,\s*(.+?)\s*,\s*(-?[\d.]+)px\s*\)$/.exec(str);
+    if (cl2) {
+      const lo = Number(cl2[1]), hi = Number(cl2[3]);
+      const mid = evalMid(cl2[2]);
+      return cl(mid, Math.min(lo, hi), Math.max(lo, hi));
+    }
+    return fb;
+  };
+  const evalMid = (expr) => {
+    const m2 = /^calc\(\s*(-?[\d.]+)\s*\*\s*var\(--hud-u\)\s*\)$/.exec(String(expr).trim());
+    if (m2) return Number(m2[1]) * u;
+    const p2 = /^(-?[\d.]+)px$/.exec(String(expr).trim());
+    if (p2) return Number(p2[1]);
+    return NaN;
+  };
 
   // ── Safe-area: система подставляет env(), в модели — обычные отступы ──
   const safeT = 8, safeB = 10, safeL = 10, safeR = 10;
@@ -143,22 +167,33 @@ export function layout(rules, w, h) {
   const portrait = w / h <= 1;
   const compact = h <= 480 && w / h >= 1.5;   // горизонталь «на боку»
 
-  // ── Размеры кнопок из CSS (с учётом масштаба) ──
-  const xs = Math.max(26, S(resolveValue(rules, '.a3d.xs', 'width', w, h, '38px')));
-  const sm = Math.max(30, S(resolveValue(rules, '.a3d.sm', 'width', w, h, '44px')));
-  const med = Math.max(38, S(resolveValue(rules, '.a3d.med', 'width', w, h, '58px')));
-  const atk = Math.max(46, S(resolveValue(rules, '.a3d.atk', 'width', w, h, '74px')));
-  const sk = Math.max(24, S(resolveValue(rules, '.a3d-skill', 'width', w, h, '36px')));
-  const icon = Math.max(28, S(resolveValue(rules, '.icon-btn3d', 'width', w, h, '36px')));
-  const mm = Math.max(56, S(resolveValue(rules, '.minimap3d-wrap', 'width', w, h, '84px')));
-  const stickZone = Math.round((portrait ? 116 : 136) * scale);
+  // ── Размеры берутся из CSS КАК ЕСТЬ (clamp с --hud-u) ──
+  // Никаких собственных формул: если CSS-выражение невалидно, evalLen
+  // вернёт запасное значение, а проверка ниже сообщит об этом.
+  const sizeOrFail = (selectors, prop, fallback, label) => {
+    const rawVal = resolveValue(rules, selectors, prop, w, h, null);
+    const v = evalLen(rawVal, NaN);
+    if (Number.isNaN(v)) {
+      errors.push(`${label}: в CSS не удалось вычислить ${prop} ("${rawVal}")`);
+      return fallback;
+    }
+    return v;
+  };
+  const xs = sizeOrFail('.a3d.xs', 'width', 38, '.a3d.xs');
+  const sm = sizeOrFail('.a3d.sm', 'width', 44, '.a3d.sm');
+  const med = sizeOrFail('.a3d.med', 'width', 58, '.a3d.med');
+  const atk = sizeOrFail('.a3d.atk', 'width', 74, '.a3d.atk');
+  const sk = sizeOrFail('.a3d-skill', 'width', 36, '.a3d-skill');
+  const icon = sizeOrFail('.icon-btn3d', 'width', 36, '.icon-btn3d');
+  const mm = sizeOrFail('.minimap3d-wrap', 'width', 84, '.minimap3d-wrap');
+  const stickZone = sizeOrFail('.stick3d-zone', 'width', 136, '.stick3d-zone');
 
-  const skillGap = Math.round(4 * scale);
-  const utilGap = Math.round(4 * scale);
-  const combatGap = Math.round(5 * scale);
-  const fightGap = Math.round((portrait ? 5 : 8) * scale);
-  const menuGap = Math.round(5 * scale);
-  const areaGap = Math.round(6 * scale);
+  const skillGap = evalLen(resolveValue(rules, '.skills3d', 'gap', w, h, null), 5);
+  const utilGap = evalLen(resolveValue(rules, '.utility3d', 'gap', w, h, null), 4);
+  const combatGap = evalLen(resolveValue(rules, '.combat3d', 'gap', w, h, null), 5);
+  const fightGap = evalLen(resolveValue(rules, '.fight3d', 'gap', w, h, null), 8);
+  const menuGap = evalLen(resolveValue(rules, '.hud3d-menu', 'gap', w, h, null), 5);
+  const areaGap = evalLen(resolveValue(rules, '.hud3d-br', 'gap', w, h, null), 6);
 
   // ── Верхняя сетка .hud-top: панель героя | квест | пусто ──
   const barsW = Math.min(236, w * 0.42), barsH = 72;
@@ -176,7 +211,7 @@ export function layout(rules, w, h) {
   const menuRow = compact;                   // на низком экране — ряд, не колонка
   const menuW = menuRow ? icon * 5 + menuGap * 4 : icon;
   const menuH = menuRow ? icon : icon * 5 + menuGap * 4;
-  const metaH = compact ? 0 : Math.round(16 * scale);
+  const metaH = compact ? 0 : Math.round(16 * u);
   const mapL = w - safeR - mm;
   const menuL = menuRow ? mapL - areaGap - menuW : w - safeR - icon;
   const trTop = safeT;
@@ -218,13 +253,13 @@ export function layout(rules, w, h) {
     top: fightBox.top - areaGap - skillsH, bottom: fightBox.top - areaGap
   };
   // Баннер взаимодействия и комбо растут ВВЕРХ в той же области
-  const bannerH = Math.round(30 * scale), comboH = Math.round(24 * scale);
+  const bannerH = Math.round(30 * u), comboH = Math.round(24 * u);
   const bannerBox = {
     left: brRight - Math.min(240, clusterW), right: brRight,
     top: skillsBox.top - areaGap - bannerH, bottom: skillsBox.top - areaGap
   };
   const comboBox = {
-    left: brRight - Math.round(120 * scale), right: brRight,
+    left: brRight - Math.round(120 * u), right: brRight,
     top: bannerBox.top - comboH - 4, bottom: bannerBox.top - 4
   };
   const rightBottom = {
@@ -248,7 +283,7 @@ export function layout(rules, w, h) {
   return {
     sk, xs, sm, med, atk, skillsW, skillsH, utilW, utilH, combatW, combatH,
     fightW, fightH, clusterW, rightBottom, stick, mmBox, menu, barsBox, questBox,
-    topRight, bannerBox, comboBox, toastBox, stickZone, mm, scale, portrait, compact,
+    topRight, bannerBox, comboBox, toastBox, stickZone, mm, u, portrait, compact,
     barsCard: { maxWidth: Math.min(236, w * 0.42) }
   };
 }
@@ -262,8 +297,12 @@ export function checkLayout(cssText, viewports) {
   const problems = [];
   const stats = [];
   for (const [w, h] of viewports) {
-    const L = layout(rules, w, h);
+    const cssErrors = [];
+    const L = layout(rules, w, h, cssErrors);
     const tag = `${w}×${h}`;
+    // Ошибка вычисления CSS-размера — критичная: именно из-за неё мини-карта
+    // теряла width/height и растягивалась на весь экран.
+    for (const e of cssErrors) problems.push(`${tag}: ${e}`);
 
     // 1) Области не пересекаются (главный критерий игрока)
     if (rectsOverlap(L.topRight, L.rightBottom)) {
@@ -307,7 +346,7 @@ export function checkLayout(cssText, viewports) {
       tag, clusterW: Math.round(L.clusterW), clusterH: Math.round(L.rightBottom.bottom - L.rightBottom.top),
       colBottom: Math.round(L.topRight.bottom), fightTop: Math.round(L.rightBottom.top),
       gap: Math.round(L.rightBottom.top - L.topRight.bottom),
-      scale: Number(L.scale.toFixed(2)), frac
+      scale: Number((L.atk / 74).toFixed(2)), frac
     });
   }
   return { problems, stats };

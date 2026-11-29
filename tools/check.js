@@ -939,7 +939,14 @@ test('25. 3D-ИНТЕРФЕЙС: разметка и стили 3D-режима 
   assert.ok(/\.skills3d\s*\{[^}]*grid-template-columns:\s*repeat\(3/.test(css),
     'Способности — компактная сетка 3×3');
   assert.ok(css.includes('--hud-opacity'), 'Прозрачность интерфейса должна настраиваться переменной --hud-opacity');
-  assert.ok(/\.minimap3d-wrap\s*\{[^}]*width:\s*calc\(84px/.test(css), 'Мини-карта масштабируется вместе с HUD');
+  assert.ok(/\.minimap3d-wrap\s*\{[^}]*width:\s*clamp\(55px, calc\(84 \* var\(--hud-u\)\), 84px\)/.test(css),
+    'Мини-карта масштабируется вместе с HUD');
+  // Страховка от растягивания: потолок и минимум заданы явно, канвас не
+  // может раздуть контейнер (именно это случилось, когда width отбросился).
+  assert.ok(/\.minimap3d-wrap\s*\{[^}]*max-width:\s*clamp\(55px, calc\(84 \* var\(--hud-u\)\), 84px\)/.test(css),
+    'У мини-карты есть потолок размера — она не растянется на весь экран');
+  assert.ok(/\.minimap3d-wrap\s*\{[^}]*min-width:\s*55px/.test(css), 'У мини-карты есть минимальный размер');
+  assert.ok(/#minimap3d\s*\{[^}]*max-width:\s*100%/.test(css), 'Канвас мини-карты ограничен размерами контейнера');
   // Адаптация теперь не «семь медиа-запросов на каждый размер кнопки», а две
   // смены компоновки: горизонталь (низкий экран) и портрет.
   assert.ok(/@media \(max-height: 480px\) and \(min-aspect-ratio: 3\/2\)/.test(css),
@@ -1136,14 +1143,24 @@ test('32. КОМПАКТНЫЙ HUD: кнопки уменьшены, не нае
   // Размеры кнопок заданы относительно экрана, а не жёстко в пикселях:
   // база 74/44/38/96px умножена на --hud-scale (см. .hud3d).
   const rules = css;
-  assert.ok(/\.a3d\.atk \{[^}]*width: calc\(74px \* var\(--hud-scale/.test(rules), 'Основная атака масштабируется от экрана');
-  assert.ok(/\.a3d\.sm \{[^}]*width: calc\(44px \* var\(--hud-scale/.test(rules), 'Рывок и прыжок масштабируются от экрана');
-  assert.ok(/\.a3d\.xs \{[^}]*width: calc\(38px \* var\(--hud-scale/.test(rules), 'Лечение и защита масштабируются от экрана');
-  assert.ok(/\.stick3d \{[^}]*width: calc\(96px \* var\(--hud-scale/.test(rules), 'Джойстик масштабируется от экрана');
+  for (const [sel, size, label] of [['.a3d.atk', 74, 'Основная атака'], ['.a3d.sm', 44, 'Рывок и прыжок'],
+    ['.a3d.xs', 38, 'Лечение и защита'], ['.stick3d', 96, 'Джойстик']]) {
+    const re = new RegExp(sel.replace(/\./g, '\\.') + '\\s*\\{[^}]*width:\\s*clamp\\(\\d+px, calc\\(' + size + ' \\* var\\(--hud-u\\)\\), ' + size + 'px\\)');
+    assert.ok(re.test(rules), `${label} масштабируются от высоты экрана`);
+  }
+  // Переменная масштаба ОБЯЗАНА быть длиной: clamp с числом и длиной браузер
+  // отбрасывает, элемент теряет размер и растягивается (так уехала мини-карта).
+  assert.ok(/--hud-u:\s*[\d.]+vh/.test(rules), 'Единица масштаба HUD — длина (vh), а не безразмерный множитель');
+  // Проверяем БЕЗ комментариев: пример невалидного выражения в пояснении
+  // не должен считаться ошибкой в самом CSS.
+  const cssCode = rules.replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(!/clamp\(\s*[\d.]+\s*,\s*calc\(/.test(cssCode), 'Нет clamp() со смешением числа и длины');
   // Раскладка на сетке областей, а не на абсолютных координатах
   assert.ok(/\.hud3d \{[^}]*grid-template-areas/.test(rules), 'HUD разложен сеткой из четырёх областей');
   assert.ok(/\.hud3d-area \.hud3d-br|grid-areas?[\s\S]*bl br/.test(rules), 'Боевая область — отдельная ячейка сетки');
-  assert.ok(/\.hud3d \{[^}]*--hud-scale: clamp\(/.test(rules), 'Единый масштаб HUD считается от высоты экрана');
+  // Переменная живёт в :root — она нужна и 2D-слою (комбо, кнопка взаимодействия)
+  assert.ok(/:root \{[^}]*--hud-u:\s*[\d.]+vh/.test(rules), 'Единый масштаб HUD считается от высоты экрана');
+  assert.ok(/:root \{[^}]*--safe-b:/.test(rules), 'Safe-area доступна всем слоям интерфейса');
   assert.ok(/env\(safe-area-inset-bottom\)/.test(rules), 'Учитывается нижняя навигационная панель Android');
   // Кнопка взаимодействия больше не висит поверх интерфейса
   assert.ok(/body\.mode3d \.interact-btn \{ display: none !important; \}/.test(rules),
