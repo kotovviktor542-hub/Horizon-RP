@@ -1692,3 +1692,203 @@ body.mode3d .interact-btn {
   0%, 100% { box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.18), 0 6px 18px rgba(0, 0, 0, 0.5); }
   50% { box-shadow: 0 0 0 7px rgba(251, 191, 36, 0.10), 0 6px 18px rgba(0, 0, 0, 0.5); }
 }
+
+/* ═══════════════════════════════════════════════════════════════════
+   ЗАСТАВКА VEXMORA STUDIO
+   Показывается один раз при запуске, поверх всех слоёв. Палитра —
+   чёрный, серебро, сталь: ничего цветного, чтобы не спорить с игрой.
+   Вся анимация на CSS-трансформах и opacity: их считает композитор,
+   поэтому заставка не грузит ни CPU, ни GPU даже на слабом телефоне.
+   ═══════════════════════════════════════════════════════════════════ */
+.studio-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 260;                 /* выше оверлея загрузки (200) и модалок (210) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(38, 45, 58, 0.55), rgba(2, 3, 6, 0.98) 62%),
+    #000;
+  /* Плавный уход заставки: слой гаснет и «отпускает» ввод */
+  transition: opacity 0.85s cubic-bezier(0.4, 0, 0.2, 1),
+              visibility 0s linear 0.85s,
+              transform 0.85s cubic-bezier(0.4, 0, 0.2, 1);
+  opacity: 1;
+  visibility: visible;
+}
+.studio-intro.leaving {
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(1.04);       /* лёгкий «уход в глубину», как в кино */
+  pointer-events: none;
+}
+/* Второй показ за один запуск не нужен (возврат в меню из игры) */
+.studio-intro.done { display: none !important; }
+
+.studio-fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  animation: fxIn 1.8s ease-out 0.9s forwards;
+}
+
+.studio-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: 0 24px;
+  text-align: center;
+  /* Логотип «всплывает» из темноты */
+  animation: stageIn 1.5s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both;
+}
+
+/* Эмблема: щит со звездой, серебряный градиент */
+.studio-emblem {
+  width: clamp(74px, 19vw, 116px);
+  height: clamp(74px, 19vw, 116px);
+  margin-bottom: clamp(16px, 3.4vh, 30px);
+  animation: emblemIn 1.9s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both;
+  filter: drop-shadow(0 0 18px rgba(200, 214, 232, 0.22));
+}
+.emblem-svg { width: 100%; height: 100%; display: block; }
+.emblem-star {
+  transform-origin: 50% 50%;
+  animation: starPulse 4.5s ease-in-out 1.6s infinite;
+}
+
+/* Название: серебро с бликом, который проходит по буквам */
+.studio-wordmark {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: clamp(8px, 1.8vw, 16px);
+  flex-wrap: wrap;
+}
+.studio-name {
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: clamp(34px, 9.4vw, 76px);
+  font-weight: 300;             /* тонкое начертание = премиальность */
+  letter-spacing: clamp(6px, 1.9vw, 15px);
+  line-height: 1;
+  text-transform: uppercase;
+  /* Блик идёт по металлу: тёмная сталь → белое серебро → сталь */
+  background: linear-gradient(100deg,
+    #6d7684 0%, #aab4c2 22%, #ffffff 42%, #f2f5f9 48%,
+    #c3ccd8 56%, #8d97a5 78%, #6d7684 100%);
+  background-size: 260% 100%;
+  background-position: 130% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: silverSweep 3.4s cubic-bezier(0.3, 0, 0.2, 1) 0.7s forwards;
+}
+.studio-sub {
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: clamp(12px, 2.6vw, 21px);
+  font-weight: 300;
+  letter-spacing: clamp(5px, 1.4vw, 11px);
+  text-transform: uppercase;
+  color: #8d97a5;
+  padding-bottom: 0.25em;
+  animation: subIn 1.4s ease-out 1.15s both;
+}
+
+/* Тонкая стальная линия под названием */
+.studio-rule {
+  width: clamp(150px, 42vw, 330px);
+  height: 1px;
+  margin: clamp(14px, 2.8vh, 26px) 0 clamp(12px, 2.2vh, 20px);
+  background: linear-gradient(90deg, transparent, rgba(190, 202, 218, 0.75), transparent);
+  transform: scaleX(0);
+  animation: ruleIn 1.5s cubic-bezier(0.16, 1, 0.3, 1) 1.35s forwards;
+}
+
+/* Девиз */
+.studio-tagline {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: clamp(9.5px, 2.1vw, 13px);
+  font-weight: 400;
+  letter-spacing: clamp(3.4px, 0.95vw, 6.5px);
+  text-transform: uppercase;
+  color: #9aa4b2;
+  animation: taglineIn 1.5s ease-out 1.7s both;
+}
+
+/* Кнопка пропуска — маленькая, в углу, не мешает логотипу */
+.studio-skip {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  padding: 9px 16px;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 11px;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: #8d97a5;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(190, 202, 218, 0.22);
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  animation: skipIn 1s ease-out 1.9s both;
+  transition: color 0.25s, border-color 0.25s, background 0.25s;
+}
+.studio-skip:active,
+.studio-skip:hover {
+  color: #e8edf3;
+  border-color: rgba(224, 232, 242, 0.5);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ── Ключевые кадры ── */
+@keyframes stageIn {
+  from { opacity: 0; transform: translateY(26px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes emblemIn {
+  0%   { opacity: 0; transform: scale(0.55) rotate(-8deg); }
+  60%  { opacity: 1; transform: scale(1.06) rotate(1deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+@keyframes silverSweep {
+  from { background-position: 130% 0; }
+  to   { background-position: -30% 0; }
+}
+@keyframes subIn {
+  from { opacity: 0; letter-spacing: 0.6em; }
+  to   { opacity: 1; letter-spacing: clamp(5px, 1.4vw, 11px); }
+}
+@keyframes ruleIn {
+  from { transform: scaleX(0); opacity: 0; }
+  to   { transform: scaleX(1); opacity: 1; }
+}
+@keyframes taglineIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes skipIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fxIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes starPulse {
+  0%, 100% { opacity: 0.85; transform: scale(1); }
+  50%      { opacity: 1;    transform: scale(1.045); }
+}
+
+/* Уважаем системную настройку «меньше движения» */
+@media (prefers-reduced-motion: reduce) {
+  .studio-stage, .studio-emblem, .studio-name, .studio-sub,
+  .studio-rule, .studio-tagline, .studio-skip, .studio-fx, .emblem-star {
+    animation: none !important;
+  }
+  .studio-name { background-position: 50% 0; }
+  .studio-rule { transform: scaleX(1); }
+}

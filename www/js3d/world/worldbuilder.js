@@ -416,9 +416,7 @@ export class WorldBuilder {
 
     // Собираем «шаблоны» и превращаем каждый в 1-2 батча (по материалам)
     // detail=false — упрощённая геометрия для низких настроек
-    const buildBatches = (partsFactory, count, forceSimple = false) => {
-      const useDetail = !forceSimple && (this.quality === 'ultra' || this.quality === 'high');
-      const parts = partsFactory(useDetail);
+    const mergeParts = (parts) => {
       const byMat = new Map();
       for (const { geo, mat } of parts) {
         if (!byMat.has(mat.uuid)) byMat.set(mat.uuid, { mat, geos: [] });
@@ -432,6 +430,21 @@ export class WorldBuilder {
       }
       return batches;
     };
+    const buildBatches = (partsFactory, count, forceSimple = false) => {
+      const useDetail = !forceSimple && (this.quality === 'ultra' || this.quality === 'high');
+      return mergeParts(partsFactory(useDetail));
+    };
+
+    // ── LOD для растительности ───────────────────────────────────────────
+    // Раньше каждый батч рисовался одной и той же геометрией на любой
+    // дистанции: дерево в 180 метрах — это 6–8 кругов кроны по 8 сегментов.
+    // Теперь батч получает НИЗКОПОЛИГОНАЛЬНЫЙ двойник той же формы: крона из
+    // тех же комков, но с меньшей тесселяцией, без корней и мелких ветвей.
+    // Это не «примитив вместо дерева» — силуэт и цвет те же, различить можно
+    // только вплотную, а таких деревьев в кадре единицы.
+    const buildLodBatches = (partsFactory) => {
+      try { return mergeParts(partsFactory(false)); } catch { return null; }
+    };
 
     // Низкое качество — упрощённые кроны и меньше ветвей (без потери силуэта)
     const simple = q === 'low';
@@ -439,6 +452,12 @@ export class WorldBuilder {
     const pineBatches = buildBatches(makePine, 128, simple);
     const bushBatches = buildBatches(makeBush, 532, simple);
     const rockBatches = buildBatches(makeRock, 335, simple);
+    // Упрощённые двойники — только там, где детальная версия действительно
+    // детальная (на низком качестве упрощать уже нечего).
+    const lodOn = q === 'high' || q === 'ultra';
+    const treeLod = lodOn ? buildLodBatches(makeDeciduous) : null;
+    const pineLod = lodOn ? buildLodBatches(makePine) : null;
+    const rockLod = lodOn ? buildLodBatches(makeRock) : null;
     // Мелочь есть только на средних и высоких настройках: на «Низком» кадр
     // важнее, а трава/цветы на маленьком экране почти не читаются.
     const detailOn = q !== 'low';
@@ -474,6 +493,9 @@ export class WorldBuilder {
     const INSTANCE_CELL = this._instanceCell || 250;   // мировые единицы (10 см)
     const addInstanced = (batches, list, opts = {}) => {
       if (!list.length) return;
+      // Парный упрощённый набор: индекс батча совпадает индексом материала,
+      // поэтому при переключении LOD модель не меняет цвет и материал.
+      const lodBatches = opts.lod || null;
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const v = new THREE.Vector3();
@@ -487,7 +509,9 @@ export class WorldBuilder {
         if (!cells.has(key)) cells.set(key, []);
         cells.get(key).push(obj);
       }
-      for (const batch of batches) for (const [, items] of cells) {
+      for (let bi = 0; bi < batches.length; bi++) {
+        const batch = batches[bi];
+        for (const [, items] of cells) {
         if (!items.length) continue;
         const mesh = new THREE.InstancedMesh(batch.geometry, batch.material, items.length);
         mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
@@ -511,7 +535,17 @@ export class WorldBuilder {
         // Ограничиваем дальность отрисовки для дальних объектов
         mesh.userData.maxRenderDist = opts.maxRenderDist || 0;
         this.group.add(mesh);
+        // LOD: геометрия для дальней дистанции. Свой буфер на батч не нужен —
+        // позиции инстансов у обоих уровней идентичны, поэтому переключение
+        // это подмена ссылки на geometry (без перестройки матриц).
+        const lowGeo = lodBatches?.[bi]?.geometry || null;
+        if (lowGeo) {
+          mesh.userData.lodGeometry = lowGeo;
+          mesh.userData.lodHighGeometry = mesh.geometry;   // запоминаем сразу
+          mesh.userData.lodNear = opts.lodNear || 55;
+        }
         this.instanced.push({ mesh, list: items, opts });
+        }
       }
     };
 
@@ -521,10 +555,10 @@ export class WorldBuilder {
     // рывком на границе 160 м. Тени по-прежнему отсекаются отдельно
     // (cullShadows) и дешевле самой геометрии.
     const distK = q === 'low' ? 0.72 : 1;
-    addInstanced(treeBatches, buckets.tree, { castShadow: true, maxRenderDist: 190 * distK });
-    addInstanced(pineBatches, buckets.pine, { castShadow: true, maxRenderDist: 190 * distK });
+    addInstanced(treeBatches, buckets.tree, { castShadow: true, maxRenderDist: 190 * distK, lod: treeLod, lodNear: 48 });
+    addInstanced(pineBatches, buckets.pine, { castShadow: true, maxRenderDist: 190 * distK, lod: pineLod, lodNear: 60 });
     addInstanced(bushBatches, buckets.bush, { castShadow: false, maxRenderDist: 95 * distK });
-    addInstanced(rockBatches, buckets.rock, { castShadow: true, maxRenderDist: 130 * distK, yOffset: -0.1, sy: 0.9 });
+    addInstanced(rockBatches, buckets.rock, { castShadow: true, maxRenderDist: 130 * distK, yOffset: -0.1, sy: 0.9, lod: rockLod, lodNear: 40 });
     // Декор «живого мира»: близкая дистанция, без теней — почти бесплатно.
     if (detailOn) {
       addInstanced(flowerBatches, buckets.flower, { castShadow: false, maxRenderDist: 42 * distK, yOffset: 0.02 });
@@ -1039,7 +1073,16 @@ export class WorldBuilder {
       inst.mesh.getMatrixAt(Math.floor(count / 2), _tmpMat);
       const dx = _tmpMat.elements[12] - px;
       const dz = _tmpMat.elements[14] - pz;
-      inst.mesh.visible = (dx * dx + dz * dz) < maxD * maxD;
+      const d2 = dx * dx + dz * dz;
+      inst.mesh.visible = d2 < maxD * maxD;
+      // LOD: дальние батчи переходят на упрощённую геометрию. Обе версии
+      // лежат в памяти (это десятки килобайт), переключение — подмена ссылки.
+      const lodGeo = inst.mesh.userData.lodGeometry;
+      if (lodGeo) {
+        const near = inst.mesh.userData.lodNear || 55;
+        const wantGeo = d2 > near * near ? lodGeo : inst.mesh.userData.lodHighGeometry;
+        if (wantGeo && inst.mesh.geometry !== wantGeo) inst.mesh.geometry = wantGeo;
+      }
     }
   }
 

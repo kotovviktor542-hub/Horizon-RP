@@ -234,7 +234,8 @@ export class Hero3D {
     const skin = createMaterial('skin', { repeat: 2 });
     const cloth = createMaterial('cloth', { repeat: 2 });
     const leather = createMaterial('leather', { repeat: 1 });
-    const chain = new THREE.MeshStandardMaterial({ color: 0x6d727c, metalness: 0.85, roughness: 0.42 });
+    // Кольчуга: у 'iron' карта нормалей даёт рябь колец вместо ровного блика
+    const chain = createMaterial('iron', { repeat: 3 });
     const hairMat = createMaterial('fur', { repeat: 2 });
     const goldMat = new THREE.MeshStandardMaterial({ color: 0xb08b3a, metalness: 0.95, roughness: 0.28 });
     this.materials = { skin, cloth, leather, chain, hairMat, gold: goldMat };
@@ -288,7 +289,9 @@ export class Hero3D {
 
     // Нагрудник (сменная экипировка)
     const plateGeo = new THREE.CylinderGeometry(0.285, 0.235, 0.46, 10, 1, true, -1.2, 2.4);
-    const armorPlate = new THREE.Mesh(plateGeo, new THREE.MeshStandardMaterial({ color: 0x8a9099, metalness: 0.92, roughness: 0.3 }));
+    // Металл из общей библиотеки: у него карта нормалей (прокат, вмятины),
+    // поэтому броня героя читается так же, как доспехи и оружие мира.
+    const armorPlate = new THREE.Mesh(plateGeo, createMaterial('metal', { repeat: 2 }));
     armorPlate.position.y = 0.34;
     armorPlate.scale.z = 0.78;
     torso.add(armorPlate);
@@ -411,9 +414,10 @@ export class Hero3D {
 
     // Шлем (сменная экипировка, скрыт по умолчанию)
     const helmGeo = new THREE.SphereGeometry(0.178, 16, 12, 0, TAU, 0, Math.PI / 1.75);
-    const helm = new THREE.Mesh(helmGeo, new THREE.MeshStandardMaterial({ color: 0x9aa2ad, metalness: 0.95, roughness: 0.28 }));
+    const helmMetal = createMaterial('metal', { repeat: 3 });
+    const helm = new THREE.Mesh(helmGeo, helmMetal);
     helm.position.y = 0.02;
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.1), new THREE.MeshStandardMaterial({ color: 0x6d757f, metalness: 0.95, roughness: 0.3 }));
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 0.1), createMaterial('iron', { repeat: 2 }));
     visor.position.set(0, 0.06, 0.12);
     helm.add(visor);
     helm.visible = false;
@@ -638,14 +642,29 @@ export class Hero3D {
     this.weaponMesh = mesh;
   }
 
+  // Шлем и нагрудник красим цветом предмета, а НЕ заменяем материал: у
+  // металла из библиотеки есть карта нормалей (клёпки, вмятины, прокат), и
+  // именно она даёт «сделанную вещь» вместо крашеной пластмассы. Раньше цвет
+  // ставился на месте, а у некоторых моделей материал был без карт — броня
+  // выбивалась из общего стиля мира.
   setHelmet(on, color = 0x9aa2ad) {
-    this.parts.helmet.visible = !!on;
-    if (on) this.parts.helmet.material.color.setHex(color);
+    const helmet = this.parts.helmet;
+    if (!helmet) return;
+    helmet.visible = !!on;
+    if (!on) return;
+    if (!helmet.userData.baseColor) helmet.userData.baseColor = helmet.material.color.clone();
+    if (color == null) helmet.material.color.copy(helmet.userData.baseColor);
+    else helmet.material.color.setHex(color);
   }
 
   setArmor(on, color = 0x8a9099) {
-    this.parts.armor.visible = !!on;
-    if (on) this.parts.armor.material.color.setHex(color);
+    const armor = this.parts.armor;
+    if (!armor) return;
+    armor.visible = !!on;
+    if (!on) return;
+    if (!armor.userData.baseColor) armor.userData.baseColor = armor.material.color.clone();
+    if (color == null) armor.material.color.copy(armor.userData.baseColor);
+    else armor.material.color.setHex(color);
   }
 
   setCapeGone(gone) { this.parts.cape.visible = !gone; }

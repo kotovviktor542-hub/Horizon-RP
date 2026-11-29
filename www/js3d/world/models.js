@@ -991,16 +991,35 @@ export const Structures = {
 };
 
 // ── Транспорт ────────────────────────────────────────────────────────────
+
+// ── Материалы транспорта ────────────────────────────────────────────────
+// Краска, резина и хром берут карты из общей библиотеки: у металла есть
+// нормали (прокат, вмятины), у 'canvas' — плетение. Цвет и металличность
+// остаются свои, поэтому красная машина не становится серой.
+function vehicleMaterial(baseName, color, params = {}) {
+  try {
+    const mat = createMaterial(baseName, { repeat: params.repeat || 2 });
+    mat.color = new THREE.Color(color);
+    if (params.metalness !== undefined) mat.metalness = params.metalness;
+    if (params.roughness !== undefined) mat.roughness = params.roughness;
+    if (params.transparent) { mat.transparent = true; mat.opacity = params.opacity ?? 0.7; }
+    return mat;
+  } catch {
+    // Библиотека недоступна (нет 2D-канваса) — плоский материал, как раньше
+    return new THREE.MeshStandardMaterial({ color, metalness: params.metalness ?? 0.5, roughness: params.roughness ?? 0.5 });
+  }
+}
+
 export const Vehicles3D = {
   // ── OPEN WORLD: лёгкая техника для исследования (квадроцикл, багги, катер) ──
   // Отдельные компактные модели: они строятся один раз на мир и живут в LOD-сетке,
   // поэтому детализация выше, чем у машин, при меньшем бюджете полигонов.
   quad() {
     const g = new THREE.Group();
-    const frame = new THREE.MeshStandardMaterial({ color: 0xdc5a1e, metalness: 0.55, roughness: 0.45 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x1b1d22, roughness: 0.85 });
-    const rubber = new THREE.MeshStandardMaterial({ color: 0x14151a, roughness: 0.95 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xc8ced6, metalness: 1.0, roughness: 0.2 });
+    const frame = vehicleMaterial('metal', 0xdc5a1e, { metalness: 0.55, roughness: 0.45 });
+    const dark = vehicleMaterial('iron', 0x1b1d22, { roughness: 0.85 });
+    const rubber = vehicleMaterial('asphalt', 0x14151a, { roughness: 0.95 });
+    const chrome = vehicleMaterial('metal', 0xc8ced6, { metalness: 1.0, roughness: 0.2 });
 
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.32, 2.1), frame);
     body.position.y = 0.52; body.castShadow = true; g.add(body);
@@ -1028,10 +1047,10 @@ export const Vehicles3D = {
 
   buggy() {
     const g = new THREE.Group();
-    const paint = new THREE.MeshStandardMaterial({ color: 0x2f7d4f, metalness: 0.6, roughness: 0.38 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x191b20, roughness: 0.8 });
-    const rubber = new THREE.MeshStandardMaterial({ color: 0x111216, roughness: 0.95 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xb9c1cb, metalness: 1.0, roughness: 0.22 });
+    const paint = vehicleMaterial('metal', 0x2f7d4f, { metalness: 0.6, roughness: 0.38 });
+    const dark = vehicleMaterial('iron', 0x191b20, { roughness: 0.8 });
+    const rubber = vehicleMaterial('asphalt', 0x111216, { roughness: 0.95 });
+    const chrome = vehicleMaterial('metal', 0xb9c1cb, { metalness: 1.0, roughness: 0.22 });
 
     // Трубчатая рама
     for (const z of [0.9, -0.15, -1.1]) {
@@ -1056,10 +1075,11 @@ export const Vehicles3D = {
 
   speedboat() {
     const g = new THREE.Group();
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0xe8eef4, metalness: 0.35, roughness: 0.35 });
-    const trim = new THREE.MeshStandardMaterial({ color: 0x1f6fb2, metalness: 0.6, roughness: 0.3 });
+    const hullMat = vehicleMaterial('metal', 0xe8eef4, { metalness: 0.35, roughness: 0.35 });
+    const trim = vehicleMaterial('metal', 0x1f6fb2, { metalness: 0.6, roughness: 0.3 });
     const glass = new THREE.MeshStandardMaterial({ color: 0x9fd0e6, metalness: 0.3, roughness: 0.1, transparent: true, opacity: 0.7 });
-    const deck = new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.8 });
+    // Палуба — дерево с текстурой: раньше был ровный тёмно-серый
+    const deck = vehicleMaterial('wood', 0x2a2f38, { roughness: 0.8 });
 
     // Корпус: сужение к носу
     const shape = new THREE.Shape();
@@ -1084,10 +1104,10 @@ export const Vehicles3D = {
   car(kind, colors = {}) {
     const group = new THREE.Group();
     const bodyColor = colors.body ?? 0xa01820;
-    const paint = new THREE.MeshStandardMaterial({ color: bodyColor, metalness: 0.65, roughness: 0.28 });
+    const paint = vehicleMaterial('metal', bodyColor, { metalness: 0.65, roughness: 0.28 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x8fc4dd, metalness: 0.3, roughness: 0.08, transparent: true, opacity: 0.72 });
-    const rubber = new THREE.MeshStandardMaterial({ color: 0x14151a, roughness: 0.92 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xcfd6de, metalness: 1.0, roughness: 0.16 });
+    const rubber = vehicleMaterial('asphalt', 0x14151a, { roughness: 0.92 });
+    const chrome = vehicleMaterial('metal', 0xcfd6de, { metalness: 1.0, roughness: 0.16 });
     const lamp = emissiveMaterial(0xfff2c0, 1.4);
     const tail = emissiveMaterial(0xff2a2a, 1.1);
 
@@ -1173,9 +1193,9 @@ export const Vehicles3D = {
 
   bike() {
     const group = new THREE.Group();
-    const paint = new THREE.MeshStandardMaterial({ color: 0xc02020, metalness: 0.7, roughness: 0.3 });
-    const rubber = new THREE.MeshStandardMaterial({ color: 0x121317, roughness: 0.9 });
-    const chrome = new THREE.MeshStandardMaterial({ color: 0xcfd6de, metalness: 1, roughness: 0.15 });
+    const paint = vehicleMaterial('metal', 0xc02020, { metalness: 0.7, roughness: 0.3 });
+    const rubber = vehicleMaterial('asphalt', 0x121317, { roughness: 0.9 });
+    const chrome = vehicleMaterial('metal', 0xcfd6de, { metalness: 1, roughness: 0.15 });
     const wheelGeo = new THREE.TorusGeometry(0.36, 0.1, 8, 18);
     for (const x of [-0.72, 0.72]) {
       const w = new THREE.Mesh(wheelGeo, rubber);

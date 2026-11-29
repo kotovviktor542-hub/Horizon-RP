@@ -8,6 +8,7 @@ import { GameEngine, detectQuality3D } from './engine.js';
 import { Renderer } from './sprites.js';
 import { InputController } from './input.js';
 import { UIManager } from './ui.js';
+import { runStudioIntro } from './studio-intro.js';
 
 const canvas2d = document.getElementById('game-canvas');     // 2D-слой (титул, мини-карта, фолбэк)
 const canvas3d = document.getElementById('game-canvas-3d');  // WebGL-слой (основной режим)
@@ -267,6 +268,9 @@ document.getElementById('btn-continue-game')?.addEventListener('click', () => {
 });
 
 // ── Главный цикл: движок → 3D-рендер (или 2D-рендер как фолбэк) ──────────
+// Пока висит заставка VEXMORA STUDIO, титульный фон не перерисовывается:
+// он всё равно закрыт непрозрачным слоем.
+let introOver = false;
 let lastTime = performance.now();
 let fpsSmooth = 60;
 let hudTick = 0;
@@ -298,6 +302,9 @@ function loop(now) {
       game3d.render(0.016);
     }
     if (!game3d.running) game3d.start();
+  } else if (!introOver && document.getElementById('title-screen') && !document.getElementById('title-screen').classList.contains('hidden')) {
+    // Заставка VEXMORA STUDIO перекрывает титул: кадр не рисуем, чтобы не
+    // тратить GPU на пиксели, которые всё равно закрыты непрозрачным слоем
   } else if (document.getElementById('title-screen').classList.contains('hidden') || !webglAvailable) {
     // Резервный 2D-режим: рисуем игру классическим рендерером
     renderer.render(engine);
@@ -311,7 +318,17 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-// Начальная отрисовка титульного экрана (2D-фон), затем старт цикла
+// ── Заставка VEXMORA STUDIO ──────────────────────────────────────────────
+// Показывается первой, поверх титульного экрана. Пока идёт заставка, 3D-модуль
+// уже качается в фоне — 4 секунды логотипа окупаются тем, что к моменту
+// нажатия «Новая игра» движок уже в кеше.
+const intro = runStudioIntro(() => {
+  introOver = true;
+  document.body.classList.add('intro-done');
+});
+
+// Титульный фон рисуем сразу: он нужен под заставкой и после неё, а
+// перерисовывать его каждый кадр незачем (это статичная картинка).
 renderer.render(engine);
 requestAnimationFrame(loop);
 

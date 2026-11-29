@@ -13,7 +13,7 @@ import { CAMPFIRES } from '../../js/data.js';
 import {
   setDeferTextures, pendingMaterialNames, textureMaterial, materialNames,
   textureMaterialDraft, upgradeQueue, getMaterial, finishUpgrade,
-  mapJobs, mapStep, applyJob, jobProgress
+  mapJobs, mapStep, applyJob, jobProgress, setMaxAnisotropy
 } from '../core/materials.js';
 import { LightBudget } from '../actors/creatures.js';
 import {
@@ -303,9 +303,22 @@ export class Game3D {
       ? THREE.PCFShadowMap
       : THREE.PCFSoftShadowMap;
     renderer.info.autoReset = true;
+    // Потолок анизотропии берём у драйвера: текстуры травы, крыш и дорог
+    // смотрят на камеру под острым углом, и именно там «мыло» заметнее всего.
+    // Раньше стояли жёсткие 4–8 при доступных 16.
+    try {
+      const maxAniso = renderer.capabilities?.getMaxAnisotropy?.();
+      if (maxAniso) setMaxAnisotropy(maxAniso);
+    } catch { /* драйвер не ответил — останутся консервативные 4 */ }
     this.renderer = renderer;
 
-    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 1200);
+    // Дальняя плоскость: туман (FogExp2, плотность 0.0055–0.024) полностью
+    // съедает сцену к 300–600 м, а небо рисуется отдельной сферой и от неё не
+    // зависит. Раньше far стоял 1200 — половина диапазона z-буфера уходила на
+    // пиксели, которых всё равно не видно, и точность глубины была хуже
+    // (отсюда «дрожание» теней и z-fighting на дальних стенах). 700 м с запасом
+    // покрывает самый прозрачный туман и заметно улучшает точность глубины.
+    this.camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 700);
     this.camera.position.set(0, 8, 10);
 
     this.controls = new ThirdPersonCamera(this.camera, this.canvas);

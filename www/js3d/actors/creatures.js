@@ -147,18 +147,46 @@ export class Creature3D {
       roughness: ghost ? 0.4 : 0.82,
       metalness: /golem|construct|robot|stone/.test(this.kind) ? 0.7 : 0.08
     };
+    // Текстуры берём из общей библиотеки мировых материалов — той же, что у
+    // домов, оружия и героя. Раньше кожа и ткань врагов были «голыми»
+    // MeshStandardMaterial: ровный блик без пор и плетения, из-за чего враги
+    // выглядели пластиковыми на фоне детального мира. Цвет, прозрачность и
+    // металличность остаются свои — меняется только карта поверхности.
+    const tiled = (name, color, repeat = 2, opts = {}) => {
+      try {
+        const mat = createMaterial(name, { repeat });
+        mat.color = new THREE.Color(color);
+        if (opts.metalness !== undefined) mat.metalness = opts.metalness;
+        if (base.transparent) { mat.transparent = true; mat.opacity = base.opacity; }
+        if (base.metalness !== undefined && opts.metalness === undefined) mat.metalness = base.metalness;
+        return mat;
+      } catch {
+        return new THREE.MeshStandardMaterial({ color, ...base });
+      }
+    };
+    // Каменные и механические враги — 'rock'/'iron', живые — кожа и ткань
+    const stony = /golem|construct|stone|rock/.test(this.kind);
+    const ironclad = /robot|drone|sentry|metal|mech|turret/.test(this.kind);
+    const skinTex = stony ? 'rock' : ironclad ? 'iron' : 'skin';
+    const clothTex = /skeleton|bone|crypt|wraith|ghost/.test(this.kind) ? 'bone' : 'cloth';
     const mats = {
-      skin: new THREE.MeshStandardMaterial({ color: L.skin, ...base }),
-      cloth: new THREE.MeshStandardMaterial({ color: L.cloth, ...base }),
-      accent: new THREE.MeshStandardMaterial({ color: L.accent, ...base }),
+      skin: tiled(skinTex, L.skin, stony ? 1 : 2),
+      cloth: tiled(clothTex, L.cloth, 2),
+      accent: tiled(ironclad || stony ? 'iron' : 'leather', L.accent, 2),
       eye: new THREE.MeshBasicMaterial({ color: L.eye }),
       glow: glow ? emissiveMaterial(L.skin, 1.4, { transparent: true, opacity: 0.9 }) : null
     };
     // Боссам — благородные металлы: доспех и оружие должны отличаться от кожи.
     if (this.isBoss) {
-      mats.metal = new THREE.MeshStandardMaterial({
-        color: 0x8a7c62, metalness: 0.92, roughness: 0.32
-      });
+      // Доспех босса — из библиотеки: 'gold' с нормалями ковки
+      try {
+        const bossMetal = createMaterial('gold', { repeat: 2 });
+        bossMetal.metalness = 0.92;
+        bossMetal.roughness = 0.32;
+        mats.metal = bossMetal;
+      } catch {
+        mats.metal = new THREE.MeshStandardMaterial({ color: 0x8a7c62, metalness: 0.92, roughness: 0.32 });
+      }
       mats.ember = new THREE.MeshStandardMaterial({
         color: 0xffa040, emissive: 0xff5a10, emissiveIntensity: 1.6, roughness: 0.5
       });

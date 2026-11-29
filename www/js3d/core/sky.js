@@ -128,8 +128,11 @@ export class SkySystem {
     this.sun.shadow.camera.right = 80;
     this.sun.shadow.camera.top = 80;
     this.sun.shadow.camera.bottom = -80;
-    this.sun.shadow.bias = -0.0008;
-    this.sun.shadow.normalBias = 0.035;
+    // Смещения подобраны под 2048-ю карту и дальность теней 34–62 м:
+    // меньше normalBias — и появляются полосы на кровле и боках домов
+    // (shadow acne), больше — тени «отклеиваются» от ног и колонн.
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.028;
     scene.add(this.sun);
     scene.add(this.sun.target);
 

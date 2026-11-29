@@ -24,6 +24,39 @@
   <!-- 3D-слой: основной рендер игры (three.js/WebGL) -->
   <canvas id="game-canvas-3d"></canvas>
 
+  <!-- ЗАСТАВКА VEXMORA STUDIO: показывается один раз при запуске, поверх всего.
+       pointer-events включены — тап в любом месте пропускает её. -->
+  <div id="studio-intro" class="studio-intro" aria-label="VEXMORA STUDIO">
+    <canvas id="studio-fx" class="studio-fx"></canvas>
+    <div class="studio-stage">
+      <div class="studio-emblem" aria-hidden="true">
+        <svg viewBox="0 0 100 100" class="emblem-svg">
+          <defs>
+            <linearGradient id="emblemSilver" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#f4f6f9" />
+              <stop offset="45%" stop-color="#b9c2cf" />
+              <stop offset="55%" stop-color="#7d8794" />
+              <stop offset="100%" stop-color="#e8edf3" />
+            </linearGradient>
+          </defs>
+          <path d="M50 6 L88 28 L88 72 L50 94 L12 72 L12 28 Z" fill="none"
+                stroke="url(#emblemSilver)" stroke-width="1.6" opacity="0.85" />
+          <path d="M50 16 L79 33 L79 67 L50 84 L21 67 L21 33 Z" fill="none"
+                stroke="url(#emblemSilver)" stroke-width="0.9" opacity="0.55" />
+          <path d="M50 24 L58 48 L82 50 L58 52 L50 76 L42 52 L18 50 L42 48 Z"
+                fill="url(#emblemSilver)" class="emblem-star" />
+        </svg>
+      </div>
+      <div class="studio-wordmark">
+        <span class="studio-name">VEXMORA</span>
+        <span class="studio-sub">STUDIO</span>
+      </div>
+      <div class="studio-rule"></div>
+      <p class="studio-tagline">BEYOND THE ORDINARY</p>
+    </div>
+    <button class="studio-skip" type="button" aria-label="Пропустить заставку">Пропустить</button>
+  </div>
+
   <!-- Экран загрузки 3D-движка -->
   <div id="loading3d">
     <div class="load3d-title">VEXMORA 3D</div>
@@ -47,15 +80,17 @@
   <section id="title-screen" class="overlay-screen">
     <div class="title-card">
       <img src="icon.png" class="title-icon" alt="VEXMORA — AGE OF THE FALLEN GODS" />
-      <div class="title-badge">3D DARK FANTASY ACTION RPG · ГЛОБАЛЬНОЕ 3D-ОБНОВЛЕНИЕ</div>
+      <div class="title-badge">VEXMORA STUDIO · BEYOND THE ORDINARY</div>
       <h1 class="game-logo">VEXMORA<span>3D · AGE OF THE FALLEN GODS</span></h1>
       <p class="game-subtitle">
         Полноценный 3D-мир на движке three.js: объёмные леса, горы, крепости и подземелья, динамическое освещение, смена дня и ночи, погода, свободная камера от третьего лица. Холодное оружие, луки и магия, 48 видов врагов, 23 многофазных босса — вплоть до секретного ПАВШЕГО БОГА Азарота!
       </p>
-      <button id="btn-show-update" class="update-banner-btn" type="button">📣 VEXMORA 3D · Что нового в глобальном 3D-обновлении?</button>
+      <button id="btn-show-update" class="update-banner-btn" type="button">📣 VEXMORA 3D · Что нового в обновлении «STUDIO &amp; КАЧЕСТВО»?</button>
 
       <div class="title-preview-strip title-3d-chips">
+        <span class="c3d-chip">🎬 Заставка студии</span>
         <span class="c3d-chip">🌄 Объёмный мир · LOD</span>
+        <span class="c3d-chip">🧵 Детальные материалы</span>
         <span class="c3d-chip">🌦 Динамическая погода</span>
         <span class="c3d-chip">🌙 Смена дня и ночи</span>
         <span class="c3d-chip">⚔️ 3D-бой и комбо</span>

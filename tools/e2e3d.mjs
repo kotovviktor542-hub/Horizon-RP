@@ -145,7 +145,7 @@ if (scenario === 'title') {
   check('Доска рисуется выше титульного экрана', modal.style.zIndex === '' || Number(modal.style.zIndex) > 40);
   updateBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   check('По «Понятно» доска закрывается', modal.classList.contains('hidden'));
-  check('Закрытие запомнено', !!window.localStorage.getItem('vexmora_announce_seen_3d_v1'));
+  check('Закрытие запомнено', !!window.localStorage.getItem('vexmora_announce_seen_3d_v2'));
   doc.getElementById('btn-show-update').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   check('Доска открывается повторно из кнопки', !modal.classList.contains('hidden'));
   modal.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
@@ -158,8 +158,40 @@ if (scenario === 'title') {
 }
 
 if (BOOT_ONLY) {
+  const doc0 = window.document;
+  // ── Заставка VEXMORA STUDIO ──────────────────────────────────────────
+  const introEl = doc0.getElementById('studio-intro');
+  check('Заставка VEXMORA STUDIO есть в разметке', !!introEl);
+  check('Заставка показывается при запуске', !!introEl && !introEl.classList.contains('done'));
+  // jsdom не применяет внешний CSS, поэтому наложение проверяем по исходнику:
+  // слой заставки обязан быть выше титула (40) и модалок (210).
+  const cssSrc = fs.readFileSync(path.join(ROOT, 'css', 'style.css'), 'utf8');
+  const introRule = cssSrc.match(/\.studio-intro\s*\{([\s\S]*?)\}/);
+  const introZ = introRule ? Number((introRule[1].match(/z-index:\s*(\d+)/) || [])[1]) : NaN;
+  check('Заставка перекрывает титульный экран по z-index',
+    introZ > 210, `z-index=${introZ}`);
+  check('Заставка на весь экран и принимает тапы',
+    /\.studio-intro\s*\{[\s\S]*?position:\s*fixed/.test(cssSrc) &&
+    /\.studio-intro\s*\{[\s\S]*?inset:\s*0/.test(cssSrc));
+  check('В заставке есть девиз BEYOND THE ORDINARY',
+    doc0.querySelector('.studio-tagline')?.textContent.trim() === 'BEYOND THE ORDINARY');
+  check('В заставке есть название VEXMORA и STUDIO',
+    doc0.querySelector('.studio-name')?.textContent.trim() === 'VEXMORA' &&
+    doc0.querySelector('.studio-sub')?.textContent.trim() === 'STUDIO');
+
+  // Тап по заставке пропускает её и открывает титул
+  introEl.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 1100));
+  check('Тап пропускает заставку (слой убран)',
+    introEl.classList.contains('done'), `class="${introEl.className}"`);
+  check('После заставки виден титульный экран',
+    !doc0.getElementById('title-screen').classList.contains('hidden'));
+  check('Заставка не перехватывает тапы после ухода',
+    introEl.style.display === 'none' && introEl.style.pointerEvents === 'none',
+    `display=${introEl.style.display}, pointer-events=${introEl.style.pointerEvents}`);
+
   await new Promise((r) => setTimeout(r, 700));
-  const doc = window.document;
+  const doc = doc0;
   const loading = doc.getElementById('loading3d');
   const skip = doc.getElementById('btn3d-skip');
   check('Титульный экран активен', !doc.getElementById('title-screen').classList.contains('hidden'));

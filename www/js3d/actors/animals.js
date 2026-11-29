@@ -12,13 +12,28 @@ import { createMaterial } from '../core/materials.js';
 const TAU = Math.PI * 2;
 
 const matCache = new Map();
+// Материал зверя. opts.tex — имя фактуры из общей библиотеки ('fur', 'leather',
+// 'cloth', 'bone'): у животного появляется направление шерсти и поры кожи
+// вместо ровного цвета. Без tex поведение прежнее (плоский материал), поэтому
+// места, которым фактура не нужна (глаза, копыта), не меняются.
 function mat(color, opts = {}) {
-  const key = `${color}:${opts.rough ?? 0.85}:${opts.metal ?? 0.05}:${opts.flat ? 1 : 0}`;
+  const key = `${color}:${opts.rough ?? 0.85}:${opts.metal ?? 0.05}:${opts.flat ? 1 : 0}:${opts.tex || ''}`;
   if (matCache.has(key)) return matCache.get(key);
-  const m = new THREE.MeshStandardMaterial({
-    color, roughness: opts.rough ?? 0.85, metalness: opts.metal ?? 0.05,
-    flatShading: !!opts.flat
-  });
+  let m;
+  if (opts.tex) {
+    try {
+      m = createMaterial(opts.tex, { repeat: opts.repeat || 2 });
+      m.color = new THREE.Color(color);
+      if (opts.rough !== undefined) m.roughness = opts.rough;
+      if (opts.metal !== undefined) m.metalness = opts.metal;
+    } catch { m = null; }
+  }
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({
+      color, roughness: opts.rough ?? 0.85, metalness: opts.metal ?? 0.05,
+      flatShading: !!opts.flat
+    });
+  }
   matCache.set(key, m);
   return m;
 }
@@ -165,10 +180,12 @@ export class Animal3D {
     const def = this.def;
     const tint = def.tint ?? 0x9a7a52;
     // Три тона шкуры: спина/бока, брюхо и тёмные окончания (морда, копыта).
-    const bodyMat = mat(tint, { rough: 0.92 });
-    const bellyMat = mat(shade(tint, 1.32), { rough: 0.94 });
-    const darkMat = mat(shade(tint, 0.35), { rough: 0.9 });
-    const lightMat = mat(0xd8cbb4);
+    // Шкура с фактурой шерсти: 'fur' даёт направление ворса и лёгкую рябь,
+    // из-за которой зверь перестаёт быть «гладким силуэтом».
+    const bodyMat = mat(tint, { rough: 0.92, tex: 'fur', repeat: 3 });
+    const bellyMat = mat(shade(tint, 1.32), { rough: 0.94, tex: 'fur', repeat: 3 });
+    const darkMat = mat(shade(tint, 0.35), { rough: 0.9, tex: 'fur', repeat: 3 });
+    const lightMat = mat(0xd8cbb4, { tex: 'fur', repeat: 2 });
     const root = this.root;
     const g = new THREE.Group();
     root.add(g);
@@ -804,10 +821,11 @@ export class Traveler3D {
   }
 
   _build() {
-    const cloth = mat(0x4a5a6a, { rough: 0.9 });
-    const cloak = mat(0x2f3a46, { rough: 0.92 });
-    const skin = mat(0xc79a72);
-    const leather = mat(0x6b4a2a, { rough: 0.85 });
+    // Путники одеты в ту же ткань и кожу, что герой и враги — единый стиль
+    const cloth = mat(0x4a5a6a, { rough: 0.9, tex: 'cloth', repeat: 2 });
+    const cloak = mat(0x2f3a46, { rough: 0.92, tex: 'cloth', repeat: 2 });
+    const skin = mat(0xc79a72, { tex: 'skin', repeat: 2 });
+    const leather = mat(0x6b4a2a, { rough: 0.85, tex: 'leather', repeat: 2 });
     const g = new THREE.Group();
     this.root.add(g);
     this.parts.group = g;

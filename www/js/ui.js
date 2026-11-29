@@ -11,7 +11,7 @@ import { MAP_BIOMES } from './mapgen.js';
 import { overlayDensity, sizeCanvasForDpr, cssSizeOf, screenDensity, describeDpi } from './dpi.js';
 
 // Версия анонса: смените строку — доска «Что нового» покажется снова один раз
-const ANNOUNCE_SEEN_KEY = 'vexmora_announce_seen_3d_v1';
+const ANNOUNCE_SEEN_KEY = 'vexmora_announce_seen_3d_v2';
 
 export class UIManager {
   constructor(engine, renderer) {

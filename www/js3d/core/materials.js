@@ -34,6 +34,26 @@ function makeCanvas(size) {
   return cv;
 }
 
+// ── Аппаратная анизотропия ───────────────────────────────────────────────
+// Потолок анизотропии задаёт драйвер (обычно 4–16). Раньше стояли жёсткие 4/8,
+// и на устройствах с 16 текстуры выходили заметно мыльнее положенного — особенно
+// трава, крыши и дороги, которые смотрят на камеру почти под нулевым углом.
+// Один запрос к GL при старте, дальше только чтение числа.
+let maxAnisotropy = 4;
+export function setMaxAnisotropy(value) {
+  const v = Number(value) || 0;
+  if (v > 0) maxAnisotropy = v;
+  return maxAnisotropy;
+}
+export function getMaxAnisotropy() { return maxAnisotropy; }
+
+// Сколько анизотропии дать текстуре на данном качестве: не больше, чем умеет
+// железо, и не больше, чем позволяет пресет.
+function anisoFor(quality) {
+  const want = quality === 'ultra' ? 16 : quality === 'low' ? 2 : 8;
+  return Math.max(1, Math.min(want, maxAnisotropy));
+}
+
 function toTexture(canvas, repeat = 1, anisotropy = 4) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -525,7 +545,7 @@ export function createMaterial(name, opts = {}) {
     if (spec.albedo && quality !== 'low') {
       const cv = albedoTexture(size, spec.albedo);
       if (cv) {
-        params.map = toTexture(cv, opts.repeat || 1, quality === 'ultra' ? 8 : 4);
+        params.map = toTexture(cv, opts.repeat || 1, anisoFor(quality));
         params.color = new THREE.Color(0xffffff);
       }
     }
@@ -680,7 +700,7 @@ export function jobToTexture(job, repeat = 1, quality = 'high') {
   const tex = new THREE.CanvasTexture(job.canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeat, repeat);
-  tex.anisotropy = quality === 'ultra' ? 8 : 4;
+  tex.anisotropy = anisoFor(quality);
   tex.colorSpace = job.kind === 'albedo' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.needsUpdate = true;
   return tex;
@@ -740,7 +760,7 @@ function paintMaps(mat, name, opts = {}) {
     if (spec.albedo) {
       const cv = albedoTexture(size, spec.albedo);
       if (cv) {
-        mat.map = toTexture(cv, opts.repeat || 1, quality === 'ultra' ? 8 : 4);
+        mat.map = toTexture(cv, opts.repeat || 1, anisoFor(quality));
         mat.color = new THREE.Color(0xffffff);
       }
     }
