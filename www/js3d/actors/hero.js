@@ -266,7 +266,7 @@ export class Hero3D {
     this.parts.torso = torso;
 
     // ── Торс: профиль человека, а не цилиндр ──
-    const body = new THREE.Mesh(torsoProfile(14), M.skin);
+    const body = new THREE.Mesh(torsoProfile(16), M.skin);
     body.position.y = 0.06;
     body.name = 'torso_body';
     torso.add(body);
@@ -369,7 +369,7 @@ export class Hero3D {
       shoulder.position.set(side * 0.205, 0.700, 0.004);
       torso.add(shoulder);
 
-      const upper = new THREE.Mesh(upperArmProfile(12), M.skin);
+      const upper = new THREE.Mesh(upperArmProfile(14), M.skin);
       upper.position.y = -0.335;
       upper.castShadow = true;
       upper.name = `upperArm_${side > 0 ? 'R' : 'L'}`;
@@ -393,7 +393,7 @@ export class Hero3D {
       elbow.position.y = -0.340;
       shoulder.add(elbow);
 
-      const fore = new THREE.Mesh(foreArmProfile(12), M.skin);
+      const fore = new THREE.Mesh(foreArmProfile(13), M.skin);
       fore.position.y = -0.272;
       fore.castShadow = true;
       fore.name = `foreArm_${side > 0 ? 'R' : 'L'}`;
@@ -591,7 +591,7 @@ export class Hero3D {
   }
 
   _buildHead(head, M) {
-    const skull = new THREE.Mesh(skullProfile(16), M.faceSkin);
+    const skull = new THREE.Mesh(skullProfile(18), M.faceSkin);
     skull.position.y = -0.020;
     skull.castShadow = true;
     skull.name = 'skull';

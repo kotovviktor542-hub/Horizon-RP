@@ -8,6 +8,7 @@ import { TerrainManager } from '../world/terrain.js';
 import { WorldBuilder } from '../world/worldbuilder.js';
 import { ThirdPersonCamera } from '../core/camera.js';
 import { Effects3D } from '../core/effects.js';
+import { PostFX } from '../core/postfx.js';
 import { World3D } from './worldbridge.js';
 import { CAMPFIRES } from '../../js/data.js';
 import {
@@ -336,6 +337,16 @@ export class Game3D {
     this.camera.position.set(0, 8, 10);
 
     this.controls = new ThirdPersonCamera(this.camera, this.canvas);
+    // Пост-обработка создаётся сразу, но проходы строятся лениво — только
+    // когда пресет качества это разрешает (см. applyQuality).
+    this.postfx = PostFX.supported(renderer)
+      ? new PostFX(renderer, this.scene, this.camera)
+      : null;
+    if (this.postfx) {
+      this.postfx.applyQuality(this.quality3d, {
+        width: window.innerWidth, height: window.innerHeight
+      });
+    }
   }
 
   _initScene() {
@@ -386,6 +397,10 @@ export class Game3D {
     });
     this.density = ratio;
     this.renderer.setPixelRatio(ratio);
+    // Композитор живёт в своих буферах, и renderer.setPixelRatio на них не
+    // влияет: без этой строки bloom рендерился в старой плотности, и после
+    // просадки FPS кадр «прыгал» по резкости между проходами.
+    this.postfx?.setPixelRatio(ratio);
   }
 
   // Смена режима резкости на ходу: пересчитываем плотность без пересборки мира
@@ -421,6 +436,10 @@ export class Game3D {
     r.shadowMap.needsUpdate = true;
     this.sky.setQuality(level);
     this.terrain.setQuality(level);
+    // Пост-обработка (свечение источников) — только высокие пресеты.
+    this.postfx?.applyQuality(level, {
+      width: window.innerWidth, height: window.innerHeight
+    });
     // Дальность отрисовки существ и бюджет света следуют за пресетом
     if (this.bridge) this.bridge.drawDistance = preset.drawDistance;
     LightBudget.dynamicLights = !!preset.dynamicLights;
@@ -949,7 +968,12 @@ export class Game3D {
   }
 
   render(dt) {
-    this.renderer.render(this.scene, this.camera);
+    // Если композитор активен, кадр идёт через его проходы (bloom + вывод
+    // цвета). Прямой render() в этом случае рисовал бы поверх готового кадра
+    // и стирал свечение.
+    if (!this.postfx || !this.postfx.render(dt)) {
+      this.renderer.render(this.scene, this.camera);
+    }
     // Мини-карта — отдельный 2D-канвас: 15 Гц достаточно, а каждый кадр
     // рисовать атлас 108×108 незачем.
     this._mapTimer = (this._mapTimer || 0) + (dt || 0.016);
@@ -1111,6 +1135,7 @@ export class Game3D {
     this.camera.updateProjectionMatrix();
     this._applyPixelRatio();
     this.renderer.setSize(w, h, false);
+    this.postfx?.setSize(w, h);
     // Мини-карта рисуется отдельным холстом — при смене размера окна или
     // плотности экрана её буфер нужно пересобрать, иначе она растянется.
     const mm = typeof document !== 'undefined' ? document.getElementById('minimap3d') : null;

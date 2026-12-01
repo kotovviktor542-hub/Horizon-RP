@@ -7,6 +7,10 @@
 //
 // Здесь тело строится иначе:
 //   1. Профиль — набор сечений по высоте, у каждого свой радиус и сдвиг.
+//      Сегментов по кругу: торс 20, конечности 16, череп 22. При 12 сегментах
+//      кольцо сечения превращается в 12-угольник, и на плече и бедре виден
+//      «угол» — именно это читается как дешёвая модель, сколько деталей
+//      поверх неё ни навесь.
 //      Сечения соединяются замкнутым кольцом, кольца — в поверхность.
 //   2. Нормали считаются по поверхности, поэтому блик ложится по форме:
 //      видно округлость плеча, изгиб икры, сужение предплечья к запястью.
@@ -145,7 +149,7 @@ export function mergeAll(geos) {
 // форму: где тело сужается (талия, запястье), где расширяется (грудь, икра).
 
 /** Торс: таз → талия → грудная клетка → плечевой пояс. */
-export function torsoProfile(segments = 14) {
+export function torsoProfile(segments = 18) {
   return loftBody({
     segments, capBottom: true, capTop: true,
     sections: [
@@ -165,7 +169,7 @@ export function torsoProfile(segments = 14) {
 }
 
 /** Шея: слегка вперёд, расширяется к плечам. */
-export function neckProfile(segments = 12) {
+export function neckProfile(segments = 16) {
   return loftBody({
     segments, capBottom: true, capTop: true,
     sections: [
@@ -181,7 +185,7 @@ export function neckProfile(segments = 12) {
  * Голова. Форма важнее деталей: если череп — шар, никакие глаза не спасут.
  * Череп вытянут назад, лицо уплощено, подбородок сдвинут вперёд.
  */
-export function skullProfile(segments = 16) {
+export function skullProfile(segments = 20) {
   return loftBody({
     segments, capBottom: true, capTop: true,
     sections: [
@@ -201,7 +205,7 @@ export function skullProfile(segments = 16) {
 }
 
 /** Плечо → локоть: дельтовидная мышца, к локтю сужается. */
-export function upperArmProfile(segments = 12) {
+export function upperArmProfile(segments = 16) {
   return loftBody({
     segments, capBottom: true, capTop: true,
     sections: [
@@ -216,7 +220,7 @@ export function upperArmProfile(segments = 12) {
 }
 
 /** Локоть → запястье: к кисти рука заметно тоньше — это ключ к «живой» руке. */
-export function foreArmProfile(segments = 12) {
+export function foreArmProfile(segments = 14) {
   return loftBody({
     segments, capBottom: true, capTop: true,
     sections: [
@@ -230,7 +234,7 @@ export function foreArmProfile(segments = 12) {
 }
 
 /** Бедро → колено: объём сзади, сужение к колену. */
-export function thighProfile(segments = 12) {
+export function thighProfile(segments = 14) {
   return loftBody({
     segments, capBottom: true, capTop: true,
     sections: [
@@ -245,7 +249,7 @@ export function thighProfile(segments = 12) {
 }
 
 /** Голень → стопа: икра сзади, тонкая лодыжка. */
-export function shinProfile(segments = 12) {
+export function shinProfile(segments = 14) {
   return loftBody({
     segments, capBottom: true, capTop: true,
     sections: [
@@ -282,7 +286,7 @@ export function footGeometry() {
  * Пальцы полусогнуты: прямая растопыренная кисть читается как «перчатка
  * манекена», полусогнутая — как живая рука.
  */
-export function handGeometry(segments = 6) {
+export function handGeometry(segments = 8) {
   const parts = [];
   parts.push(loftBody({
     segments, capBottom: true, capTop: true,

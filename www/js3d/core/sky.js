@@ -118,6 +118,17 @@ export class SkySystem {
     this.sky.frustumCulled = false;
     scene.add(this.sky);
 
+    // ── Солнечные лучи и атмосферная дымка ────────────────────────────
+    // Раньше небо было просто градиентом: не было ни диска светила, ни
+    // рассеянного ореола, ни лучей. Именно они дают «кинематографичность» —
+    // глаз читает картинку как снятую камерой, а не собранную из полигонов.
+    //
+    // Реализация без постобработки (она дорога на мобильном): два аддитивных
+    // спрайта в небе — ядро светила и мягкий ореол — плюс объёмный «столб»
+    // лучей, который повёрнут к камере. Стоит это два draw call и один
+    // blend-pass на несколько сотен пикселей.
+    this._buildSunGlow(scene);
+
     // Солнце и луна (светила)
     this.sun = new THREE.DirectionalLight(0xffffff, 2.0);
     this.sun.castShadow = true;
@@ -215,6 +226,110 @@ export class SkySystem {
       ambient: lerpColor(a.ambient, b.ambient, k),
       amb: a.amb + (b.amb - a.amb) * k
     };
+  }
+
+  /**
+   * Диск светила, ореол и объёмные лучи.
+   *
+   * Три слоя:
+   *   1. Ядро — яркий центр, чуть больше самого диска (bleed на матрице).
+   *   2. Ореол — широкая мягкая сфера рассеяния, тонируется цветом неба.
+   *   3. Лучи — радиальные полосы с прозрачностью по косинусу: они «вращаются»
+   *      прочь от солнца и гаснут к краю. Это billboard, он всегда смотрит на
+   *      камеру, поэтому лучи не превращаются в плоскую наклейку.
+   *
+   * Всё аддитивное и с depthWrite: false — не перекрывает геометрию мира и не
+   * ломает сортировку прозрачных объектов.
+   */
+  _buildSunGlow(scene) {
+    const mkSprite = (size, paint) => {
+      if (typeof document === 'undefined' || !document.createElement) return null;
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = size;
+      const ctx = cv.getContext('2d');
+      if (!ctx || typeof ctx.createRadialGradient !== 'function') return null;
+      const half = size / 2;
+      paint(ctx, half, size);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.generateMipmaps = false;
+      return tex;
+    };
+
+    // 1. Ядро светила: почти белый центр с резкой границей диска
+    const coreTex = mkSprite(128, (ctx, half, size) => {
+      const g = ctx.createRadialGradient(half, half, 0, half, half, half);
+      g.addColorStop(0, 'rgba(255,255,252,1)');
+      g.addColorStop(0.28, 'rgba(255,251,238,0.92)');
+      g.addColorStop(0.42, 'rgba(255,240,205,0.34)');
+      g.addColorStop(0.62, 'rgba(255,226,170,0.10)');
+      g.addColorStop(1, 'rgba(255,214,150,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+    });
+
+    // 2. Ореол: широкое рассеяние вокруг светила
+    const haloTex = mkSprite(256, (ctx, half, size) => {
+      const g = ctx.createRadialGradient(half, half, 0, half, half, half);
+      g.addColorStop(0, 'rgba(255,248,228,0.62)');
+      g.addColorStop(0.18, 'rgba(255,238,200,0.30)');
+      g.addColorStop(0.45, 'rgba(255,226,175,0.10)');
+      g.addColorStop(1, 'rgba(255,215,160,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+    });
+
+    // 3. Лучи: 24 радиальные полосы с мягким спадом
+    const raysTex = mkSprite(256, (ctx, half, size) => {
+      const g = ctx.createRadialGradient(half, half, 0, half, half, half);
+      g.addColorStop(0, 'rgba(255,250,235,0.55)');
+      g.addColorStop(0.5, 'rgba(255,240,210,0.16)');
+      g.addColorStop(1, 'rgba(255,230,190,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+      ctx.globalCompositeOperation = 'lighter';
+      const RAYS = 24;
+      for (let i = 0; i < RAYS; i++) {
+        const a = (i / RAYS) * Math.PI * 2 + (i % 2 ? 0.06 : -0.04);
+        const w = i % 3 === 0 ? 0.055 : 0.026;   // часть лучей шире
+        const len = half * (i % 2 ? 0.82 : 1);
+        ctx.beginPath();
+        ctx.moveTo(half, half);
+        ctx.lineTo(half + Math.cos(a - w) * len, half + Math.sin(a - w) * len);
+        ctx.lineTo(half + Math.cos(a + w) * len, half + Math.sin(a + w) * len);
+        ctx.closePath();
+        const lg = ctx.createRadialGradient(half, half, 0, half, half, len);
+        lg.addColorStop(0, 'rgba(255,252,240,0.42)');
+        lg.addColorStop(0.4, 'rgba(255,244,220,0.14)');
+        lg.addColorStop(1, 'rgba(255,236,200,0)');
+        ctx.fillStyle = lg;
+        ctx.fill();
+      }
+    });
+
+    const mkMat = (tex, opacity) => new THREE.SpriteMaterial({
+      map: tex, color: 0xffffff, transparent: true, opacity,
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false,
+      fog: false, toneMapped: false
+    });
+
+    this.sunCore = new THREE.Sprite(mkMat(coreTex, 1));
+    this.sunHalo = new THREE.Sprite(mkMat(haloTex, 0.85));
+    this.sunRays = new THREE.Sprite(mkMat(raysTex, 0.5));
+
+    this.sunCore.scale.setScalar(120);
+    this.sunHalo.scale.setScalar(420);
+    this.sunRays.scale.setScalar(560);
+    this.sunCore.renderOrder = -8;   // до мира, чтобы не закрывать геометрию
+    this.sunHalo.renderOrder = -9;
+    this.sunRays.renderOrder = -10;
+    for (const sp of [this.sunCore, this.sunHalo, this.sunRays]) {
+      sp.frustumCulled = false;
+      sp.visible = false;
+      scene.add(sp);
+    }
   }
 
   setQuality(level) {
@@ -327,6 +442,44 @@ export class SkySystem {
     this.sky.material.uniforms.topColor.value.copy(top);
     this.sky.material.uniforms.bottomColor.value.copy(bottom);
     this.fog.color.copy(fogColor);
+
+    // ── Светило и лучи ────────────────────────────────────────────────
+    // Позиция берётся из реального направления на солнце (тот же angle, что
+    // двигает DirectionalLight) и отодвигается на 700 — внутрь купола неба,
+    // но за пределы игровой геометрии. Видимость: днём и в сумерках лучи
+    // видны, ночью гаснут; в дождь/шторм почти не проступают сквозь облака.
+    if (this.sunCore) {
+      const ang = (this.time - 0.25) * Math.PI * 2;
+      const dist2 = 700;
+      const sx = cameraPos ? cameraPos.x : 0;
+      const sz = cameraPos ? cameraPos.z : 0;
+      const sy = Math.sin(ang) * dist2 * 0.9;
+      for (const sp of [this.sunCore, this.sunHalo, this.sunRays]) {
+        sp.position.set(sx + Math.cos(ang) * dist2, sy, sz + Math.sin(ang * 0.6) * dist2 * 0.55);
+      }
+      // Насколько светило высоко: у горизонта лучи длиннее и краснее.
+      const elevation = Math.max(0, Math.sin(ang));
+      const weatherDim = weather === 'clear' ? 1 : weather === 'fog' ? 0.45 : 0.18;
+      const night = sunIntensity < 0.35;
+      const visible = !night && elevation > 0.02 && weatherDim > 0.05;
+      this.sunCore.visible = visible;
+      this.sunHalo.visible = visible;
+      // Лучи заметны, когда солнце низко (утро/вечер) — днём в зените их нет
+      this.sunRays.visible = visible && elevation < 0.72;
+      if (visible) {
+        // Цвет светила тянется к цвету солнца: на закате диск становится
+        // оранжевым, днём почти белым.
+        this.sunCore.material.color.copy(s.sun);
+        this.sunHalo.material.color.copy(s.sun);
+        this.sunRays.material.color.copy(s.sun);
+        this.sunCore.material.opacity = Math.min(1, 0.75 + elevation * 0.35) * weatherDim;
+        this.sunHalo.material.opacity = (0.35 + (1 - elevation) * 0.45) * weatherDim;
+        // Чем ниже солнце, тем длиннее и ярче лучи
+        this.sunRays.material.opacity = (0.15 + (1 - elevation) * 0.55) * weatherDim;
+        // Пыль/дымка усиливает рассеяние
+        this.sunRays.scale.setScalar(520 + (1 - elevation) * 260);
+      }
+    }
 
     // Окружение для отражений: пересобираем при сдвиге времени суток больше
     // 0.01 (≈15 минут игрового времени). Ночью — реже, днём чаще.
