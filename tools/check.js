@@ -1199,7 +1199,10 @@ test('32. КОМПАКТНЫЙ HUD: кнопки уменьшены, не нае
     assert.ok(g3d.includes(`bind('${id}', '${action}')`), `Обработчик #${id} → ${action} на месте`);
   }
   assert.equal((html.match(/class="a3d-skill"/g) || []).length, 9, 'Все 9 способностей на месте');
-  assert.equal((html.match(/class="icon-btn3d"/g) || []).length, 5, 'Все 5 кнопок меню на месте');
+  // 5 разделов меню + кнопка переключения вида (первое/третье лицо, ТЗ §4).
+  assert.equal((html.match(/class="icon-btn3d"/g) || []).length, 6,
+    'Все 5 кнопок меню + кнопка вида на месте');
+  assert.ok(html.includes('id="btn3d-camera"'), 'Кнопка переключения вида осталась');
   // Настройка прозрачности кнопок
   const ui = fs.readFileSync(path.join(rootDir, 'www/js/ui.js'), 'utf8');
   assert.ok(ui.includes('applyHudOpacity'), 'Прозрачность кнопок применяется из настроек');

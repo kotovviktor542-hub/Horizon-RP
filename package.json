@@ -1,7 +1,7 @@
 {
   "name": "vexmora",
-  "version": "3.9.0",
-  "description": "VEXMORA — MAIN MENU: полноэкранное игровое меню поверх живой 3D-сцены с героем в полный рост, разделами персонажа/инвентаря/настроек/мира и плавными переходами",
+  "version": "4.0.0",
+  "description": "VEXMORA — приключенческая 3D Open World для Android: мир 8×8 км, 256 секторов по 512 м, пять биомов, две камеры",
   "type": "module",
   "scripts": {
     "start": "node tools/serve.js",
@@ -14,8 +14,9 @@
     "test:2d": "node tools/check.js",
     "test:3d": "node tools/check3d.js",
     "e2e3d": "node tools/e2e3d.mjs",
-    "test:all": "node tools/css-valid.mjs && node tools/check.js && node tools/check3d.js && node tools/check-menu-layout.mjs && node tools/check-menu.mjs && node tools/e2e3d.mjs",
-    "test:menu": "node tools/check-menu-layout.mjs && node tools/check-menu.mjs"
+    "test:all": "node tools/css-valid.mjs && node tools/check.js && node tools/check3d.js && node tools/check-openworld.mjs && node tools/check-menu-layout.mjs && node tools/check-menu.mjs && node tools/e2e3d.mjs",
+    "test:menu": "node tools/check-menu-layout.mjs && node tools/check-menu.mjs",
+    "test:openworld": "node tools/check-openworld.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",

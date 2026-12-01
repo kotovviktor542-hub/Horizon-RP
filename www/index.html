@@ -225,7 +225,7 @@
     </footer>
 
     <!-- ── Подпись версии ───────────────────────────────────────────── -->
-    <div class="menu-version" id="menu-version">v3.9.0</div>
+    <div class="menu-version" id="menu-version">v4.0.0</div>
 
     <!-- Статус инициализации 3D-сцены: показывается, пока мир строится -->
     <div class="menu-scene-status" id="menu-scene-status">
@@ -517,6 +517,9 @@
           <button class="icon-btn3d" data-open-tab="quests" title="Задания">📜</button>
           <button class="icon-btn3d" data-open-tab="map" title="Карта">🗺️</button>
           <button class="icon-btn3d" data-open-tab="settings" title="Настройки">⚙️</button>
+          <!-- Переключение вида: первое / третье лицо. Своя кнопка, отдельно
+               от меню, потому что это игровое действие, а не раздел. -->
+          <button class="icon-btn3d" id="btn3d-camera" title="Вид: первое / третье лицо">👁</button>
         </nav>
       </div>
     </div>

@@ -9,6 +9,7 @@ import { WorldBuilder } from '../world/worldbuilder.js';
 import { ThirdPersonCamera } from '../core/camera.js';
 import { Effects3D } from '../core/effects.js';
 import { PostFX } from '../core/postfx.js';
+import { CameraManager, CAMERA_MODE } from '../core/camera-manager.js';
 import { World3D } from './worldbridge.js';
 import { CAMPFIRES } from '../../js/data.js';
 import {
@@ -287,6 +288,16 @@ export class Game3D {
       this.camera = new THREE.PerspectiveCamera(62, (window.innerWidth || 1280) / (window.innerHeight || 720), 0.1, 1200);
       this.camera.position.set(0, 8, 10);
       this.controls = new ThirdPersonCamera(this.camera, this.canvas);
+    // Camera Manager: две полноценные камеры (ТЗ §4). Старый ThirdPersonCamera
+    // остаётся как запасной путь — он используется там, где мир ещё не готов
+    // (меню, загрузка), и его не ломаем.
+    this.cameraManager = new CameraManager(this.camera, this.canvas, {
+      eyeHeight: 1.68, distance: 4.2
+    });
+    // Режим камеры переживает перезапуск: игрок выбрал — так и остаётся.
+    if (this.engine?.settings?.cameraMode) {
+      this.cameraManager.setMode(this.engine.settings.cameraMode);
+    }
       return;
     }
     const renderer = new THREE.WebGLRenderer({
@@ -503,6 +514,19 @@ export class Game3D {
     bind('btn3d-heal', 'heal');
     bind('btn3d-potion', 'potion');
     bind('btn3d-weapon', 'weapon');
+    // Кнопка вида: тап переключает первое/третье лицо. Обработчик отдельный,
+    // а не через _actionDown: это не удержание, а одиночное нажатие.
+    const camBtn = document.getElementById('btn3d-camera');
+    if (camBtn) {
+      const press = (e) => {
+        e.preventDefault();
+        camBtn.classList.add('active');
+        this.toggleCamera();
+        setTimeout(() => camBtn.classList.remove('active'), 140);
+      };
+      camBtn.addEventListener('touchstart', press, { passive: false });
+      camBtn.addEventListener('click', press);
+    }
 
     // Навыки: тап по кнопке → useSkill движка (откат обновляется в HUD)
     const skills = document.querySelectorAll('[data-skill3d]');
@@ -932,15 +956,35 @@ export class Game3D {
     }
     this.effects.weather.setWeather(weather, 1);
 
-    // Камера от третьего лица
-    const facingDelta = 0;
-    this.controls.update(dt, { x: hp.x, y: gy + (p.z || 0) * WORLD_SCALE, z: hp.z },
-      (x, z) => this.terrain.heightAt3D(x, z),
-      { sprinting: !!p.sprinting, aiming: !!p.aiming, autoFollow: true, deltaFacing: facingDelta });
+    // ── Камера ──────────────────────────────────────────────────────────
+    // Работает Camera Manager: первое или третье лицо, оба с полной логикой.
+    // Позиция ног героя в метрах переводится в мировые единицы один раз.
+    const bodyPos = {
+      x: hp.x * WORLD_SCALE,
+      y: (gy + (p.z || 0)) * WORLD_SCALE,
+      z: hp.z * WORLD_SCALE
+    };
+    // Углы обзора ведёт сенсор/мышь: старый controls по-прежнему принимает
+    // ввод, а менеджер читает те же yaw/pitch — один источник ввода, а не два.
+    this.cameraManager.yaw = this.controls.yaw;
+    this.cameraManager.pitch = this.controls.pitch;
+    this.cameraManager.update(dt, bodyPos, this._cameraObstacles());
 
-    // Тряска от урона
+    // Тело героя в первом лице прячем: иначе камера внутри головы показывает
+    // изнанку черепа и шлем.
+    const hideBody = this.cameraManager.shouldHideBody;
+    if (this.bridge?.hero?.root) {
+      const wasHidden = this.bridge.hero.root.userData.camHidden;
+      if (wasHidden !== hideBody) {
+        this.bridge.hero.root.userData.camHidden = hideBody;
+        this.bridge.hero.root.visible = !hideBody;
+      }
+    }
+
+    // Тряска от урона идёт в обе камеры
     if (e.camera.shake > 0.5) {
       this.controls.addShake(e.camera.shake * 0.02);
+      this.cameraManager.addShake(e.camera.shake * 0.02);
       e.camera.shake *= 0.85;
     }
 
@@ -965,6 +1009,30 @@ export class Game3D {
     if ((biome === 'mountains' || biome === 'city') && cycle === 0 && (tod > 0.7 || tod < 0.2)) return 'storm';
     if (biome === 'city' && cycle === 1) return 'rain';
     return 'clear';
+  }
+
+  /**
+   * Объекты, сквозь которые камера не должна проходить.
+   * Список собирается раз в кадр: рельеф и постройки вокруг игрока —
+   * проверять весь мир рэйкастом было бы самоубийством для FPS.
+   */
+  _cameraObstacles() {
+    if (!this._obstacleCache || this._obstacleCacheAt !== this.terrain) {
+      this._obstacleCache = [];
+      this._obstacleCacheAt = this.terrain;
+      if (this.terrain?.group) this._obstacleCache.push(this.terrain.group);
+      if (this.worldBuilder?.group) this._obstacleCache.push(this.worldBuilder.group);
+    }
+    return this._obstacleCache;
+  }
+
+  /** Переключить вид. Вызывается кнопкой HUD. */
+  toggleCamera() {
+    const mode = this.cameraManager.toggle();
+    this.engine.settings.cameraMode = mode;
+    this.engine.saveGame?.(true);
+    this.pushToast?.(mode === CAMERA_MODE.FIRST ? '👁 Вид от первого лица' : '🎥 Вид от третьего лица');
+    return mode;
   }
 
   render(dt) {
