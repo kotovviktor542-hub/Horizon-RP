@@ -1,6 +1,6 @@
 {
   "appId": "com.kotovviktor.horizonrp",
-  "appName": "VEXMORA",
+  "appName": "NewApp",
   "webDir": "www",
   "android": {
     "allowMixedContent": true,
