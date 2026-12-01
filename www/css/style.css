@@ -1,9 +1,2118 @@
-:root { --bg: #090b12; --fg: #e8ecf5; --muted: #8b93a7; }
-* { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-body { display: flex; align-items: center; justify-content: center;
-  -webkit-tap-highlight-color: transparent; user-select: none; }
-.boot { text-align: center; padding: 24px; }
-.boot__title { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
-.boot__note { margin: 0; font-size: 14px; color: var(--muted); }
+:root {
+  --bg-dark: rgba(11, 17, 30, 0.90);
+  --bg-card: rgba(20, 29, 48, 0.94);
+  --border: rgba(148, 163, 184, 0.28);
+  --accent: #f59e0b;
+  --accent-blue: #38bdf8;
+  --hp: #ef4444;
+  --stamina: #22c55e;
+  --hunger: #f97316;
+  --xp: #a855f7;
+  --text: #f8fafc;
+  --muted: #94a3b8;
+
+  /* Единица масштаба интерфейса — 1/760 высоты экрана (0.1316vh).
+     Объявлена в :root, а не только в .hud3d: комбо-бейдж и кнопка
+     взаимодействия лежат в 2D-слое #hud, снаружи контейнера 3D-HUD, и
+     тоже используют эти размеры. Иначе у них не определилась бы длина. */
+  --hud-u: 0.1316vh;
+
+  /* Safe-area — тоже глобально: используется и в 2D, и в 3D. */
+  --safe-t: max(8px, env(safe-area-inset-top));
+  --safe-b: max(10px, env(safe-area-inset-bottom));
+  --safe-l: max(10px, env(safe-area-inset-left));
+  --safe-r: max(10px, env(safe-area-inset-right));
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0b111e;
+  color: var(--text);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  touch-action: none;
+}
+
+#game-canvas,
+#minimap-canvas,
+.px-img,
+.px-icon,
+.px-icon-w,
+.px-btn-img,
+.card-px-icon {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ── ГЛАВНЫЙ ЭКРАН ────────────────────────────────────────────────── */
+.overlay-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;              /* на низких экранах титул прокручивается, кнопки не уезжают */
+  -webkit-overflow-scrolling: touch;
+  background: radial-gradient(circle at 50% 35%, rgba(15, 23, 42, 0.65), rgba(5, 8, 18, 0.92));
+}
+
+.title-icon {
+  width: 128px;
+  height: 128px;
+  border-radius: 28px;
+  display: block;
+  margin: 0 auto 10px auto;
+  box-shadow: 0 10px 34px rgba(168, 85, 247, 0.45), 0 0 0 2px rgba(248, 250, 252, 0.15);
+}
+
+.title-card {
+  max-width: 500px;
+  width: 100%;
+  background: var(--bg-card);
+  border: 2px solid rgba(251, 191, 36, 0.45);
+  border-radius: 16px;
+  padding: 22px 20px;
+  text-align: center;
+  box-shadow: 0 20px 55px rgba(0, 0, 0, 0.72);
+}
+
+.title-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  padding: 4px 10px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+}
+
+.game-logo {
+  font-size: clamp(28px, 6vw, 40px);
+  font-weight: 900;
+  letter-spacing: 2px;
+  line-height: 1.05;
+  color: #ffffff;
+  text-shadow: 2px 2px 0 #090d16;
+}
+
+.game-logo span {
+  display: block;
+  font-size: 0.46em;
+  letter-spacing: 4px;
+  color: var(--accent);
+  margin-top: 4px;
+}
+
+.game-subtitle {
+  margin: 10px auto 12px;
+  font-size: 13px;
+  line-height: 1.42;
+  color: #cbd5e1;
+}
+
+.title-preview-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  margin-bottom: 14px;
+  background: rgba(9, 13, 24, 0.75);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.title-preview-strip .px-img {
+  height: 28px;
+  width: auto;
+}
+
+.title-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.primary-btn {
+  border: 2px solid rgba(148, 163, 184, 0.38);
+  background: linear-gradient(180deg, #1e293b, #0f172a);
+  color: #f8fafc;
+  font-size: 15px;
+  font-weight: 800;
+  padding: 12px 18px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.primary-btn.accent {
+  background: linear-gradient(180deg, #f59e0b, #d97706);
+  color: #0f172a;
+  border-color: #fde68a;
+}
+
+.primary-btn:active {
+  transform: scale(0.97);
+}
+
+.title-features {
+  margin-top: 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ── ИГРОВОЙ HUD ──────────────────────────────────────────────────── */
+#hud {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+}
+
+/* Верхняя область HUD — тоже сетка, а не flex-разброс:
+   ┌──────────────┬──────────────┬──────────┐
+   │ панель героя │ квест/босс   │ (пусто)  │  правая колонка занята
+   └──────────────┴──────────────┴──────────┘   мини-картой из hud3d
+   Панель героя и трекер квеста сидят в своих ячейках и не наезжают друг на
+   друга при любой ширине: раньше они делили одну flex-строку с gap 8px, и на
+   узком экране трекер налезал на полосы здоровья. */
+.hud-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'hero center right';
+  align-items: start;
+  column-gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+}
+.hud-bars-card { grid-area: hero; }
+.hud-center-info { grid-area: center; }
+.hud-right-top { grid-area: right; }
+
+.hud-bars-card {
+  pointer-events: auto;
+  background: var(--bg-dark);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 5px 8px;
+  min-width: 0;
+  max-width: 232px;
+  opacity: var(--hud-opacity, 1);
+}
+
+.hero-header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  flex-wrap: wrap;
+}
+
+.lvl-pill {
+  background: var(--accent);
+  color: #0f172a;
+  font-weight: 900;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.biome-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 138px;
+}
+
+.fps-pill {
+  font-size: 10px;
+  color: #4ade80;
+  margin-left: auto;
+}
+
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 3px;
+}
+
+.bar-icon {
+  font-size: 11px;
+  width: 14px;
+  text-align: center;
+}
+
+.bar-track {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  background: rgba(15, 23, 42, 0.95);
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+
+.bar-track.small { max-width: 58px; height: 9px; }
+.bar-track.thin  { height: 5px; }
+
+.bar-fill {
+  height: 100%;
+  width: 100%;
+  transition: width 0.12s linear;
+}
+.bar-fill.hp      { background: linear-gradient(90deg, #dc2626, #f87171); }
+.bar-fill.stamina { background: linear-gradient(90deg, #16a34a, #4ade80); }
+.bar-fill.hunger  { background: linear-gradient(90deg, #ea580c, #fb923c); }
+.bar-fill.xp      { background: linear-gradient(90deg, #7c3aed, #c084fc); }
+
+.bar-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 800;
+  text-shadow: 0 1px 2px #000;
+}
+
+.currency-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  padding: 2px 5px;
+  border-radius: 5px;
+  color: #f8fafc;
+}
+
+.px-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.weapon-switch-chip {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #bae6fd;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.weapon-switch-chip:active {
+  transform: scale(0.95);
+}
+
+.px-icon-w {
+  height: 14px;
+  width: auto;
+}
+
+/* Квест и полоска Босса */
+.hud-center-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  max-width: 320px;
+  width: 100%;
+  justify-self: center;
+  min-width: 0;
+}
+
+.quest-tracker {
+  pointer-events: auto;
+  cursor: pointer;
+  background: var(--bg-dark);
+  border: 2px solid rgba(251, 191, 36, 0.36);
+  border-radius: 10px;
+  padding: 5px 10px;
+  text-align: center;
+  width: 100%;
+}
+
+.qt-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: #fde68a;
+}
+
+.qt-goal {
+  font-size: 11px;
+  color: #e2e8f0;
+  margin-top: 1px;
+}
+
+.boss-banner {
+  width: 100%;
+  background: rgba(24, 10, 16, 0.92);
+  border: 2px solid rgba(244, 63, 94, 0.65);
+  border-radius: 9px;
+  padding: 4px 9px;
+}
+
+.boss-name {
+  font-size: 11px;
+  font-weight: 900;
+  color: #fda4af;
+  text-align: center;
+  margin-bottom: 3px;
+}
+
+.boss-bar-track {
+  height: 9px;
+  background: #1f0a10;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.boss-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #be123c, #fb7185);
+}
+
+/* Правый верх: Мини-карта + кнопки меню */
+.hud-right-top {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.minimap-wrap {
+  position: relative;
+  /* Потолок по размеру канваса: 2D-карта не должна растягиваться ни при
+     каком содержимом или ошибке в размерах. */
+  max-width: 92px;
+  max-height: 92px;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid rgba(148, 163, 184, 0.48);
+  background: #0f172a;
+  cursor: pointer;
+}
+
+#minimap-canvas {
+  display: block;
+  width: 84px;
+  height: 84px;
+}
+
+.day-chip {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  font-size: 9px;
+  font-weight: 800;
+  text-align: center;
+  background: rgba(15, 23, 42, 0.84);
+  padding: 2px 0;
+}
+
+.quick-menu-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+
+.icon-btn {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 2px solid var(--border);
+  background: var(--bg-dark);
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+  opacity: var(--hud-opacity, 1);
+}
+
+.icon-btn:active { transform: scale(0.92); }
+
+.dot-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 6px #ef4444;
+}
+
+/* Уведомления: компактная лента в верхнем левом углу (НЕ по центру экрана) */
+.toast-stack {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  /* В 3D-режиме уведомления уходят под панель героя (см. body.mode3d ниже),
+     чтобы не спорить с полосами здоровья и трекером квеста. */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  z-index: 20;
+  width: min(58vw, 290px);
+  pointer-events: none;
+}
+
+.toast-item {
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  padding: 4px 9px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: left;
+  animation: toastFadeIn 0.18s ease-out;
+}
+
+@keyframes toastFadeIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+/* Комбо: раньше висел в правом верхнем углу (top 118px, right 16px) и на
+   низких экранах ложился прямо на колонку разделов. Теперь он часть боевой
+   области — растёт ВВЕРХ от кластера в своей ячейке сетки. */
+.combo-badge {
+  position: fixed;
+  top: 138px;           /* ниже панели героя и мини-карты 2D-слоя */
+  left: 12px;           /* слева, чтобы не спорить с правой колонкой */
+  background: linear-gradient(135deg, #f97316, #dc2626);
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 900;
+  pointer-events: none;
+  border: 1px solid rgba(255, 220, 150, 0.6);
+  box-shadow: 0 3px 12px rgba(220, 38, 38, 0.45);
+}
+.combo-badge.hidden { display: none !important; }
+
+/* В 3D комбо — часть боевой области (#combo-badge3d): элемент стоит в потоке
+   области bottom-right, над баннером взаимодействия. Никаких fixed-координат,
+   поэтому он не может ни на что наехать при любом разрешении. */
+body.mode3d .combo-badge {
+  position: static;
+  align-self: flex-end;
+  padding: clamp(3px, calc(4 * var(--hud-u)), 4px) clamp(6px, calc(10 * var(--hud-u)), 10px);
+  font-size: clamp(8px, calc(12 * var(--hud-u)), 12px);
+  border-radius: 999px;
+}
+
+.interact-btn {
+  pointer-events: auto;
+  position: fixed;
+  /* Над панелью управления, с учётом навбара. Это 2D-режим — там свой слой. */
+  bottom: calc(158px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+  color: #0f172a;
+  border: 2px solid #fef3c7;
+  font-weight: 900;
+  font-size: 13px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  cursor: pointer;
+  z-index: 22;
+  white-space: nowrap;
+}
+
+/* ── ДЖОЙСТИК И БОЕВОЙ КЛАСТЕР ────────────────────────────────────── */
+/* 2D-слой (устройства без WebGL): та же компактная геометрия, что и в 3D,
+   чтобы управление не занимало пол-экрана ни в одном режиме. */
+.controls-layer {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 168px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 0 max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+}
+
+.joystick-zone {
+  pointer-events: auto;
+  width: 128px;
+  height: 128px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.joystick-base {
+  width: 92px;
+  height: 92px;
+  opacity: var(--hud-opacity, 1);
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.56);
+  border: 2px solid rgba(148, 163, 184, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.joystick-base.active {
+  border-color: rgba(56, 189, 248, 0.85);
+}
+
+.joystick-knob {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #e2e8f0, #64748b);
+  border: 2px solid #f8fafc;
+}
+
+.combat-cluster {
+  pointer-events: auto;
+  position: relative;
+  width: 192px;
+  height: 158px;
+}
+
+.ctrl-btn {
+  position: absolute;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  color: #fff;
+  font-weight: 800;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.84);
+  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.52);
+  cursor: pointer;
+}
+
+.ctrl-btn.pressed {
+  transform: scale(0.91);
+  filter: brightness(1.22);
+}
+
+.ctrl-btn.big.attack {
+  right: 0;
+  bottom: 0;
+  width: 64px;
+  height: 64px;
+  font-size: 20px;
+  background: radial-gradient(circle at 35% 30%, #ef4444, #991b1b);
+  border-color: #fca5a5;
+}
+.ctrl-btn.big.attack span { font-size: 10px; margin-top: 1px; letter-spacing: 0.6px; }
+
+.ctrl-btn.medium {
+  width: 44px;
+  height: 44px;
+  font-size: 15px;
+}
+.ctrl-btn.medium span { font-size: 8px; }
+
+.ctrl-btn.jump {
+  right: 72px;
+  bottom: 0;
+  background: rgba(14, 116, 144, 0.8);
+  border-color: #67e8f9;
+}
+
+.ctrl-btn.dash {
+  right: 68px;
+  bottom: 50px;
+  background: rgba(30, 64, 175, 0.8);
+  border-color: #93c5fd;
+}
+
+.ctrl-btn.small.heal {
+  right: 124px;
+  bottom: 0;
+  width: 38px;
+  height: 38px;
+  background: rgba(21, 128, 61, 0.82);
+  border-color: #86efac;
+}
+
+.ctrl-btn.small.grenade {
+  right: 120px;
+  bottom: 44px;
+  width: 38px;
+  height: 38px;
+  background: rgba(180, 83, 9, 0.82);
+  border-color: #fdba74;
+}
+
+.px-btn-img {
+  width: 20px;
+  height: 20px;
+}
+
+.count-pill {
+  position: absolute;
+  bottom: -3px;
+  right: -3px;
+  background: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+.ctrl-btn.skill {
+  width: 36px;
+  height: 36px;
+  font-size: 14px;
+}
+.ctrl-btn.skill small {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  background: rgba(2, 6, 23, 0.76);
+  color: #fde047;
+}
+.ctrl-btn.skill small:empty { display: none; }
+
+/* Навыки 2D — плотная сетка над боевым блоком, без наложения на кнопки */
+.ctrl-btn.s1 { right: 116px; bottom: 88px;  border-color: #fb923c; }
+.ctrl-btn.s2 { right: 77px;  bottom: 100px; border-color: #38bdf8; }
+.ctrl-btn.s3 { right: 38px;  bottom: 88px;  border-color: #4ade80; }
+.ctrl-btn.s4 { right: 116px; bottom: 128px; border-color: #f97316; }
+.ctrl-btn.s5 { right: 77px;  bottom: 140px; border-color: #7dd3fc; }
+.ctrl-btn.s6 { right: 38px;  bottom: 128px; border-color: #a855f7; }
+
+/* ── МОДАЛЬНЫЕ ОКНА ───────────────────────────────────────────────── */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 35;
+  background: rgba(2, 6, 23, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+}
+
+.modal-window {
+  width: min(760px, 96vw);
+  height: min(550px, 90vh);
+  background: #0f172a;
+  border: 2px solid rgba(148, 163, 184, 0.38);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.82);
+}
+
+.modal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 9px;
+  background: #090d16;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.tab-btn {
+  border: 1px solid transparent;
+  background: rgba(30, 41, 59, 0.72);
+  color: #cbd5e1;
+  font-weight: 800;
+  font-size: 12px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab-btn.active {
+  background: var(--accent);
+  color: #0f172a;
+}
+
+.close-btn {
+  margin-left: auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(127, 29, 29, 0.65);
+  color: #fecaca;
+  font-size: 16px;
+  font-weight: 900;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.modal-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 13px;
+  touch-action: pan-y;
+}
+
+.section-title {
+  font-size: 14px;
+  font-weight: 900;
+  color: #fde68a;
+  margin: 4px 0 9px;
+}
+
+.grid-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 9px;
+  margin-bottom: 14px;
+}
+
+.item-card {
+  background: rgba(30, 41, 59, 0.78);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.item-card.equipped {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.card-px-icon {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+  background: rgba(9, 13, 24, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 6px;
+  padding: 3px;
+}
+
+.card-title {
+  font-weight: 800;
+  font-size: 13px;
+}
+
+.card-desc {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.35;
+}
+
+.card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.action-btn {
+  flex: 1;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: #1e293b;
+  color: #f8fafc;
+  font-weight: 800;
+  font-size: 12px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.action-btn.gold {
+  background: linear-gradient(180deg, #f59e0b, #b45309);
+  color: #0f172a;
+  border-color: #fde68a;
+}
+
+.action-btn.green {
+  background: linear-gradient(180deg, #22c55e, #15803d);
+  color: #052e16;
+  border-color: #86efac;
+}
+
+.action-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.res-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.res-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid var(--border);
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.dialog-box {
+  max-width: 430px;
+  width: 92vw;
+  background: #0f172a;
+  border: 2px solid var(--accent);
+  border-radius: 14px;
+  padding: 18px;
+  text-align: center;
+}
+
+.dialog-box h3 {
+  color: #fde68a;
+  margin-bottom: 8px;
+}
+
+.dialog-box p {
+  font-size: 14px;
+  line-height: 1.45;
+  color: #e2e8f0;
+  margin-bottom: 14px;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
+.world-map-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+#full-map-canvas {
+  width: min(320px, 80vw);
+  height: min(320px, 80vw);
+  border-radius: 10px;
+  border: 2px solid rgba(148, 163, 184, 0.4);
+  image-rendering: pixelated;
+}
+
+@media (max-height: 450px) {
+  .hud-bars-card { padding: 4px 7px; min-width: 0; max-width: 210px; }
+  #minimap-canvas { width: 62px; height: 62px; }
+  .controls-layer { height: 150px; }
+  /* Масштаб не «уменьшает плавающие кнопки», а сжимает весь кластер целиком:
+     относительные смещения внутри него остаются согласованными. */
+  .combat-cluster { transform: scale(0.9); transform-origin: bottom right; }
+  .joystick-zone { transform: scale(0.9); transform-origin: bottom left; }
+  .ctrl-btn.big.attack { width: 58px; height: 58px; font-size: 18px; }
+  .ctrl-btn.medium { width: 40px; height: 40px; font-size: 14px; }
+  .ctrl-btn.small.heal, .ctrl-btn.small.grenade, .ctrl-btn.small.reload { width: 34px; height: 34px; }
+  .ctrl-btn.skill { width: 33px; height: 33px; font-size: 13px; }
+}
+
+/* ── VEXMORA 2.0: объявление об обновлении, перезарядка, новые карточки ── */
+.update-banner-btn {
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 2px solid #fbbf24;
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.28), rgba(180, 83, 9, 0.30));
+  color: #fde68a;
+  font-weight: 900;
+  font-size: 12px;
+  cursor: pointer;
+}
+.update-banner-btn:active { transform: scale(0.98); }
+
+.update-box {
+  max-width: 460px;
+  width: min(460px, 94vw);
+  max-height: min(66vh, 520px);
+  padding: 12px 14px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;              /* прокручивается только список секций */
+}
+#update-modal .update-box h3 { font-size: 16px; margin-bottom: 4px; }
+#update-modal #update-lead { font-size: 12px; line-height: 1.4; margin-bottom: 8px; }
+#update-modal #update-sections {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding-right: 2px;
+}
+#update-modal .update-section { padding: 6px 8px; }
+#update-modal .update-section b { font-size: 12px; }
+#update-modal .update-section p { font-size: 11px !important; line-height: 1.35; margin: 2px 0 0 !important; }
+#update-modal .dialog-actions { flex: 0 0 auto; margin-top: 0; }
+#update-modal .dialog-actions .primary-btn { width: 100%; padding: 9px 12px; font-size: 14px; }
+/* Доска объявлений должна быть ВЫШЕ титульного экрана (z-index 40),
+   иначе её кнопка «Понятно» недоступна и она торчит из-под карточки */
+#update-modal { z-index: 45; }
+.update-box h3 { text-align: center; font-size: 19px; }
+.update-box .title-badge { display: block; text-align: center; }
+.update-sections { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.update-section {
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+}
+.update-section b { color: #fde68a; font-size: 13px; }
+.update-section p { margin: 3px 0 0 !important; font-size: 12px !important; }
+
+.ctrl-btn.small.reload {
+  right: 124px;
+  bottom: 88px;
+  width: 38px;
+  height: 38px;
+  background: rgba(14, 116, 144, 0.92);
+  border-color: #67e8f9;
+  font-size: 18px;
+}
+.ctrl-btn.small.reload small {
+  position: absolute;
+  bottom: -4px;
+  right: -4px;
+  background: #0f172a;
+  border: 1px solid #67e8f9;
+  border-radius: 7px;
+  padding: 0 4px;
+  font-size: 9px;
+  color: #bae6fd;
+}
+
+.mod-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.mod-chip {
+  font-size: 10px;
+  font-weight: 800;
+  color: #c4b5fd;
+  border: 1px solid rgba(167, 139, 250, 0.6);
+  background: rgba(76, 29, 149, 0.35);
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.lock-note { color: #f59e0b !important; }
+.ok-note { color: #4ade80 !important; }
+.boss-phase-note { color: #fda4af !important; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   VEXMORA 3D — интерфейс трёхмерного режима
+   ═══════════════════════════════════════════════════════════════════ */
+
+/* Титульный экран: 3D-чипы вместо пиксель-иконок */
+.title-3d-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin: 14px 0 4px;
+}
+.c3d-chip {
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: #dbe6f5;
+  background: linear-gradient(180deg, rgba(38, 52, 78, 0.92), rgba(22, 30, 46, 0.92));
+  border: 1px solid rgba(120, 160, 220, 0.35);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  white-space: nowrap;
+}
+
+/* Скрываем 2D-слой управления, когда активен 3D */
+body.mode3d .legacy-2d-layer { display: none !important; }
+body.mode2d .hud3d { display: none !important; }
+
+/* Контейнер 3D-HUD — CSS Grid из четырёх независимых областей.
+   Раньше каждый блок был отдельным position:absolute с магическими top/right,
+   и на низких экранах (915×412, 740×360) колонка разделов сползала прямо на
+   кнопку взаимодействия и комбо-бейдж. Теперь положение задаёт СЕТКА: у блока
+   своя ячейка, и наложение невозможно в принципе, при любом разрешении.
+
+   ┌───────────────┬───────────────┐
+   │ top-left      │ top-right     │  панель героя · карта + разделы
+   ├───────────────┼───────────────┤
+   │ bottom-left   │ bottom-right  │  стик · бой и способности
+   └───────────────┴───────────────┘
+
+   Размеры кнопок считаются от ВЫСОТЫ экрана (--hud-u), а не от ширины:
+   на телефоне в горизонтали высота 360–430px — именно она ограничивает, и
+   от неё же зависит, влезет ли блок в свою ячейку. */
+.hud3d {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  /* Настраиваемая прозрачность интерфейса: 1 — плотная, 0.45 — почти прозрачная.
+     Значение задаёт игрок в настройках (--hud-opacity). */
+  --hud-opacity: 1;
+  --hud-btn: rgba(18, 26, 42, 0.55);
+  --hud-btn-solid: rgba(18, 26, 42, 0.72);
+  --hud-border: rgba(160, 195, 245, 0.42);
+
+  /* Безопасные зоны и --hud-u объявлены в :root (см. начало файла) —
+     они нужны и 2D-слою, который лежит вне контейнера 3D-HUD. */
+
+  /* Единица масштаба (--hud-u) объявлена в :root — см. пояснение в начале
+     файла. Здесь только напоминание: это ДЛИНА, а не безразмерный
+     множитель, иначе clamp() отвергается и размеры пропадают. */
+
+  display: grid;
+  grid-template-columns: 1fr auto;
+  /* Верх и низ — по контенту, середина тянется. Благодаря этому области
+     верх-право и низ-право НИКОГДА не пересекаются: сетка физически
+     разводит их по разным строкам. */
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'tl tr'
+    '. tr'
+    'bl br';
+  padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
+  gap: 0;
+  align-items: end;
+  justify-items: end;
+}
+
+/* Области сетки. Это не «слои поверх друг друга», а разные ячейки: их
+   прямоугольники не пересекаются по определению сетки. */
+.hud3d-area {
+  display: flex;
+  pointer-events: none;
+  min-width: 0;
+  min-height: 0;
+}
+.hud3d-tl {
+  grid-area: tl;
+  justify-self: start;
+  align-items: flex-start;
+}
+.hud3d-tr {
+  grid-area: tr;
+  /* Колонка прижата к ВЕРХУ своей ячейки: иначе align-items:end контейнера
+     притянул бы её к низу (ячейка тянется до боевой области) и она снова
+     оказалась бы над боевыми кнопками. */
+  align-self: start;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-start;
+  gap: clamp(3px, calc(4 * var(--hud-u)), 4px);
+  overflow: hidden;              /* колонка никогда не вылезает из ячейки */
+}
+.hud3d-bl {
+  grid-area: bl;
+  align-self: end;
+  align-items: flex-end;
+  justify-self: start;
+}
+.hud3d-br {
+  grid-area: br;
+  align-self: end;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: clamp(4px, calc(6 * var(--hud-u)), 6px);
+  max-width: 60vw;               /* не дотягивается до стика */
+}
+
+/* ── Виртуальный стик: компактный, но с той же свободой хода ──
+   Площадка касаний остаётся крупной (68 px радиуса) — палец не «теряет» стик,
+   при этом на экране виден аккуратный круг 96 px. */
+.stick3d-zone {
+  /* В сетке: позицию задаёт ячейка bottom-left, отступы — padding контейнера
+     (они уже включают safe-area). Фиксированных left/bottom больше нет. */
+  position: relative;
+  width: clamp(88px, calc(136 * var(--hud-u)), 136px);
+  height: clamp(88px, calc(136 * var(--hud-u)), 136px);
+  pointer-events: auto;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+.stick3d {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 42%, rgba(46, 62, 92, 0.42), rgba(12, 18, 30, 0.46));
+  border: 1.5px solid var(--hud-border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35), inset 0 0 18px rgba(90, 130, 200, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: var(--hud-opacity);
+}
+.stick3d-knob {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, rgba(207, 224, 248, 0.92), rgba(108, 134, 173, 0.9) 62%, rgba(61, 79, 110, 0.9));
+  border: 1.5px solid rgba(230, 240, 255, 0.6);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45);
+  transition: transform 0.04s linear;
+  pointer-events: none;
+}
+.stick3d-hint {
+  position: absolute;
+  bottom: -1px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(190, 210, 240, 0.45);
+}
+
+/* ── Правый нижний блок: способности сверху, бой снизу ──
+   Всё на flex-колонке с gap: кнопки физически не могут наложиться. */
+.hud3d-right-bottom {
+  /* Внутри ячейки bottom-right, без собственных координат */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: clamp(5px, calc(8 * var(--hud-u)), 8px);
+  pointer-events: none;
+  max-width: 100%;
+}
+
+/* Способности: сетка 3×3, компактные плитки */
+.skills3d {
+  display: grid;
+  /* Колонки и плитки — ОДНА формула. Раньше здесь стоял var(--sk3, 34px)
+     без объявления переменной: колонки всегда были 34px, а плитки
+     масштабировались, и сетка расходилась с содержимым. */
+  --sk3: clamp(23px, calc(36 * var(--hud-u)), 36px);
+  grid-template-columns: repeat(3, var(--sk3));
+  gap: clamp(3px, calc(5 * var(--hud-u)), 5px);
+  pointer-events: auto;
+}
+.a3d-skill {
+  position: relative;
+  width: var(--sk3, clamp(23px, calc(36 * var(--hud-u)), 36px));
+  height: var(--sk3, clamp(23px, calc(36 * var(--hud-u)), 36px));
+  border-radius: 9px;
+  border: 1px solid var(--hud-border);
+  background: var(--hud-btn-solid);
+  color: #e7eefb;
+  font-size: calc(var(--sk3, clamp(23px, calc(36 * var(--hud-u)), 36px)) * 0.44);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  -webkit-tap-highlight-color: transparent;
+  opacity: var(--hud-opacity);
+}
+.a3d-skill small {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  font-size: 8.5px;
+  color: #bcd3f0;
+}
+.a3d-skill.locked { opacity: calc(var(--hud-opacity) * 0.45); }
+.a3d-skill.cooling { opacity: calc(var(--hud-opacity) * 0.7); }
+.a3d-skill.cooling small { color: #fbbf24; }
+.a3d-skill.active { transform: scale(0.92); }
+
+/* ── Боевой блок: утилиты и основное действие ── */
+.fight3d {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+.utility3d {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 4px;
+  align-content: end;
+  pointer-events: auto;
+}
+.combat3d {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, auto);
+  grid-template-areas:
+    'dodge jump'
+    'heavy attack';
+  gap: 5px;
+  align-items: center;
+  justify-items: center;
+  pointer-events: none;
+}
+
+/* Базовый круглый стиль боевых кнопок — сохраняет облик VEXMORA */
+.a3d {
+  pointer-events: auto;
+  touch-action: none;
+  border-radius: 50%;
+  border: 1.5px solid var(--hud-border);
+  background: radial-gradient(circle at 42% 34%, rgba(64, 84, 122, 0.72), rgba(20, 28, 44, 0.78));
+  color: #e7eefb;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  transition: transform 0.06s ease, box-shadow 0.06s ease, background 0.12s;
+  -webkit-tap-highlight-color: transparent;
+  opacity: var(--hud-opacity);
+}
+.a3d span {
+  font-size: 8px;
+  letter-spacing: 0.03em;
+  opacity: 0.82;
+  text-transform: uppercase;
+  line-height: 1;
+}
+.a3d.active {
+  transform: scale(0.92);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5), inset 0 0 14px rgba(120, 180, 255, 0.5);
+}
+
+/* Размеры: xs — утилиты, sm — рывок/прыжок, med — тяжёлый удар, atk — основная атака */
+.a3d.xs {
+  width: 38px;
+  height: 38px;
+  font-size: 16px;
+}
+.a3d.sm {
+  width: 44px;
+  height: 44px;
+  font-size: 18px;
+}
+.a3d.med {
+  width: 58px;
+  height: 58px;
+  font-size: 21px;
+}
+.a3d.atk {
+  width: 74px;
+  height: 74px;
+  font-size: 27px;
+  background: radial-gradient(circle at 42% 34%, rgba(217, 88, 74, 0.86), rgba(143, 36, 28, 0.9) 65%, rgba(77, 16, 12, 0.92));
+  border-color: rgba(255, 190, 170, 0.62);
+  box-shadow: 0 5px 18px rgba(180, 40, 30, 0.38), inset 0 2px 0 rgba(255, 255, 255, 0.16);
+}
+.a3d.attack3d { grid-area: attack; }
+.a3d.heavy {
+  grid-area: heavy;
+  background: radial-gradient(circle at 42% 34%, rgba(201, 138, 60, 0.85), rgba(122, 74, 20, 0.9) 68%, rgba(63, 36, 8, 0.92));
+  border-color: rgba(255, 210, 150, 0.52);
+}
+.a3d.dodge {
+  grid-area: dodge;
+  background: radial-gradient(circle at 42% 34%, rgba(59, 106, 168, 0.8), rgba(28, 52, 92, 0.88));
+}
+.a3d.jump { grid-area: jump; }
+.a3d.interact {
+  background: radial-gradient(circle at 42% 34%, rgba(63, 138, 106, 0.78), rgba(28, 74, 56, 0.86));
+  position: relative;
+}
+.a3d.heal {
+  background: radial-gradient(circle at 42% 34%, rgba(184, 73, 76, 0.8), rgba(116, 34, 42, 0.88));
+}
+.a3d.potion {
+  background: radial-gradient(circle at 42% 34%, rgba(79, 127, 191, 0.8), rgba(35, 64, 110, 0.88));
+}
+.a3d.weapon {
+  background: radial-gradient(circle at 42% 34%, rgba(91, 106, 134, 0.8), rgba(43, 54, 74, 0.88));
+}
+.a3d.block {
+  background: radial-gradient(circle at 42% 34%, rgba(107, 122, 158, 0.82), rgba(52, 62, 88, 0.9));
+}
+.cnt3d {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  font-size: 9px;
+  line-height: 14px;
+  text-align: center;
+  color: #0b1220;
+  background: #f8d477;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  text-transform: none;
+  opacity: 1;
+}
+
+/* ── Правый верх: мини-карта и метрики (компактнее прежнего) ── */
+.hud3d-top-right {
+  /* Устарел: мини-карта и метрики живут в области .hud3d-tr. Правило
+     оставлено пустым по смыслу, чтобы не ломать старые селекторы. */
+  display: contents;
+}
+.minimap3d-wrap {
+  position: relative;
+  width: clamp(55px, calc(84 * var(--hud-u)), 84px);
+  height: clamp(55px, calc(84 * var(--hud-u)), 84px);
+  /* Страховка: даже если какая-то переменная окажется невалидной и width
+     отбросится, потолок не даст карте растянуться по содержимому канваса.
+     Именно так она однажды заняла весь экран. */
+  max-width: clamp(55px, calc(84 * var(--hud-u)), 84px);
+  max-height: clamp(55px, calc(84 * var(--hud-u)), 84px);
+  min-width: 55px;
+  min-height: 55px;
+  flex: 0 0 auto;
+  align-self: flex-start;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 1.5px solid var(--hud-border);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  background: rgba(10, 16, 26, 0.55);
+  opacity: var(--hud-opacity);
+}
+#minimap3d {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.mm3d-day {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  text-align: center;
+  font-size: 8.5px;
+  padding: 1px 0;
+  color: #e8eefb;
+  background: rgba(8, 14, 24, 0.62);
+}
+.mm3d-meta {
+  display: flex;
+  gap: 4px;
+  font-size: 9px;
+  color: #b8cae2;
+}
+.mm3d-meta span {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(14, 22, 36, 0.6);
+  border: 1px solid rgba(120, 155, 205, 0.24);
+}
+
+/* ── Разделы: вертикальная колонка под мини-картой, внутри области tr ──
+   Никаких top/right: колонка стоит третьим элементом в потоке области,
+   поэтому всегда ниже мини-карты и метрик, с равными промежутками. */
+.hud3d-menu {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(3px, calc(5 * var(--hud-u)), 5px);
+  pointer-events: auto;
+  flex: 0 0 auto;
+}
+.icon-btn3d {
+  width: clamp(23px, calc(36 * var(--hud-u)), 36px);
+  height: clamp(23px, calc(36 * var(--hud-u)), 36px);
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: clamp(6px, calc(10 * var(--hud-u)), 10px);
+  font-size: clamp(11px, calc(17 * var(--hud-u)), 17px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex: 0 0 auto;
+  color: #e7eefb;
+  background: var(--hud-btn-solid);
+  border: 1px solid rgba(130, 165, 215, 0.3);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  opacity: var(--hud-opacity);
+}
+.icon-btn3d:active { transform: scale(0.94); }
+
+/* ══ АДАПТАЦИЯ ═══════════════════════════════════════════════════════════
+   Раньше здесь была цепочка из семи @media-блоков, где каждый заново
+   переопределял размеры кнопок и top/right колонки меню. Медиа-запросы
+   накапливались: на 915×412 одновременно срабатывали `max-width: 900px`,
+   `max-height: 430px` и `max-width: 620px`, и последний по порядку побеждал —
+   из-за этого на низких экранах колонка разделов сползала на кнопку
+   взаимодействия.
+
+   Теперь размеры считаются ОДНОЙ формулой от высоты экрана (--hud-u в
+   .hud3d), а положение задаёт сетка. Media-запросы остались только там, где
+   меняется не размер, а САМА компоновка — их два, и они не пересекаются:
+
+     • низкий экран в горизонтали  → способности в 4+5 (два ряда вместо 3×3),
+       чтобы колонка была ниже и целиком влезала в ячейку;
+     • очень узкий портрет (≤360px)→ скрываем подписи на кнопках, оставляя
+       иконки: площадь важнее текста.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* Размеры боевых кнопок — от высоты экрана, а не от ширины: в горизонтали
+   именно высота ограничивает компоновку. */
+.a3d.xs {
+  width: clamp(25px, calc(38 * var(--hud-u)), 38px);
+  height: clamp(25px, calc(38 * var(--hud-u)), 38px);
+  font-size: clamp(10px, calc(16 * var(--hud-u)), 16px);
+}
+.a3d.sm {
+  width: clamp(29px, calc(44 * var(--hud-u)), 44px);
+  height: clamp(29px, calc(44 * var(--hud-u)), 44px);
+  font-size: clamp(12px, calc(18 * var(--hud-u)), 18px);
+}
+.a3d.med {
+  width: clamp(38px, calc(58 * var(--hud-u)), 58px);
+  height: clamp(38px, calc(58 * var(--hud-u)), 58px);
+  font-size: clamp(14px, calc(21 * var(--hud-u)), 21px);
+}
+.a3d.atk {
+  width: clamp(48px, calc(74 * var(--hud-u)), 74px);
+  height: clamp(48px, calc(74 * var(--hud-u)), 74px);
+  font-size: clamp(18px, calc(27 * var(--hud-u)), 27px);
+}
+.a3d-skill {
+  width: clamp(23px, calc(36 * var(--hud-u)), 36px);
+  height: clamp(23px, calc(36 * var(--hud-u)), 36px);
+  font-size: clamp(10px, calc(16 * var(--hud-u)), 16px);
+}
+.stick3d {
+  width: clamp(62px, calc(96 * var(--hud-u)), 96px);
+  height: clamp(62px, calc(96 * var(--hud-u)), 96px);
+}
+.stick3d-knob {
+  width: clamp(27px, calc(42 * var(--hud-u)), 42px);
+  height: clamp(27px, calc(42 * var(--hud-u)), 42px);
+}
+
+/* Низкий экран в горизонтали (телефон на боку, 360–430dp высоты).
+   Способности перестраиваются из 3×3 в 4+5 в два ряда: колонка становится
+   заметно ниже, целиком влезает в правую ячейку и не поднимается к центру. */
+@media (max-height: 480px) and (min-aspect-ratio: 3/2) {
+  .skills3d {
+    grid-template-columns: repeat(5, clamp(22px, calc(34 * var(--hud-u)), 34px));
+    gap: clamp(3px, calc(4 * var(--hud-u)), 4px);
+  }
+  .a3d-skill { --sk3: clamp(22px, calc(34 * var(--hud-u)), 34px); }
+  /* Утилиты — в один ряд: heal, potion, block, weapon, interact */
+  .utility3d { grid-template-columns: repeat(5, auto); }
+  .mm3d-meta { display: none; }      /* метрики жертвуем ради места */
+  .stick3d-hint { display: none; }
+
+  /* ГЛАВНОЕ ДЛЯ ГОРИЗОНТАЛИ: колонка разделов становится ГОРИЗОНТАЛЬНЫМ
+     рядом под мини-картой. Пять кнопок в столбик — это 200+px высоты, и на
+     360-пиксельном экране колонка доезжала до способностей. Ряд занимает
+     одну строку и заканчивается задолго до боевой области.
+     Это смена КОМПОНОВКИ (не размера), поэтому она и живёт в медиа-запросе;
+     сама позиция по-прежнему задаётся сеткой. */
+  .hud3d-tr {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .hud3d-menu {
+    flex-direction: row;
+    gap: clamp(3px, calc(4 * var(--hud-u)), 4px);
+  }
+  /* Мини-карта и ряд разделов — в одну строку: карта справа, ряд левее */
+  .hud3d-tr {
+    display: grid;
+    grid-template-columns: auto auto;
+    grid-template-areas:
+      'menu map'
+      'meta meta';
+    align-items: start;
+    gap: clamp(3px, calc(5 * var(--hud-u)), 5px) clamp(4px, calc(6 * var(--hud-u)), 6px);
+  }
+  .hud3d-tr .minimap3d-wrap { grid-area: map; }
+  .hud3d-tr .hud3d-menu { grid-area: menu; }
+  .hud3d-tr .mm3d-meta { grid-area: meta; justify-self: end; }
+}
+
+/* Очень узкий портрет: подписи на кнопках не влезают — оставляем иконки. */
+@media (max-width: 380px) {
+  .a3d span { display: none; }
+  .mi-note { display: none; }
+}
+
+/* Портрет (телефон вертикально): верхняя панель перестраивается в две строки.
+   В одну строку панель героя + трекер квеста + мини-карта не влезают на
+   360–412px: трекер физически наезжает на полосы здоровья. Поэтому он
+   переезжает во вторую строку своей ячейки — сетка снова разводит блоки.
+   Это смена КОМПОНОВКИ, а не размера, поэтому в медиа-запросе. */
+@media (max-aspect-ratio: 1/1) {
+  .hud-top {
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      'hero right'
+      'center center';
+    row-gap: 4px;
+  }
+  .hud-center-info {
+    justify-self: start;
+    align-items: flex-start;
+    max-width: min(240px, 62vw);
+  }
+  .quest-tracker { text-align: left; }
+  /* В 3D карта живёт в правой области — первая строка заканчивается панелью */
+  body.mode3d .hud-top { grid-template-columns: auto; grid-template-areas: 'hero' 'center'; }
+  body.mode3d .hud-right-top { display: none; }
+
+  /* Боевой кластер в портрете: утилиты и бой ставятся ДРУГ НАД ДРУГОМ,
+     а не в ряд. В ряд они дают 294–386px ширины — это 82–98% экрана 360px,
+     и блок наезжает на стик. В столбик ширина падает до ~150px (42%), а
+     высота в портрете есть с запасом. Кнопка удара при этом остаётся в
+     правом нижнем углу — там, где до неё дотягивается большой палец. */
+  .fight3d {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: clamp(3px, calc(5 * var(--hud-u)), 5px);
+  }
+
+  /* Стик в портрете компактнее: внизу справа теперь колонка боя, и они
+     не должны делить одну зону. */
+  .stick3d-zone {
+    width: clamp(75px, calc(116 * var(--hud-u)), 116px);
+    height: clamp(75px, calc(116 * var(--hud-u)), 116px);
+  }
+}
+
+/* Плавное появление игры */
+#game-canvas { background: #05070f; }
+/* Раньше панель героя размывала кадр под собой (blur 4px), а вместе с ней
+   «мыльными» пятнами выглядели кнопки и джойстик: глаз читает размытие как
+   потерю резкости ВСЕЙ картинки, хотя 3D-сцена под ним рисуется чётко.
+   Теперь плотный градиент вместо размытия — читаемость та же, кадр резкий. */
+body.mode3d #hud .hud-bars-card {
+  background: linear-gradient(180deg, rgba(11, 17, 30, 0.82), rgba(11, 17, 30, 0.66));
+}
+
+/* Индикатор загрузки 3D */
+#loading3d {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  background: radial-gradient(circle at 50% 40%, #16213a, #05070f 70%);
+  color: #dbe6f5;
+  font-family: system-ui, sans-serif;
+  transition: opacity 0.45s ease;
+}
+#loading3d.done { opacity: 0; pointer-events: none; }
+#loading3d .load3d-title {
+  font-size: 26px;
+  letter-spacing: 0.22em;
+  font-weight: 700;
+  background: linear-gradient(90deg, #b9d3f5, #ffd88a, #b9d3f5);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+#loading3d .load3d-bar {
+  width: min(320px, 62vw);
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(120, 150, 200, 0.2);
+  overflow: hidden;
+}
+#loading3d .load3d-fill {
+  height: 100%;
+  width: 12%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4a8fdc, #8ad4ff);
+  transition: width 0.35s ease;
+}
+#loading3d .load3d-hint { font-size: 13px; color: #8fa4c2; }
+#loading3d .load3d-skip {
+  margin-top: 6px;
+  padding: 10px 22px;
+  border-radius: 10px;
+  border: 1px solid rgba(140, 180, 240, 0.5);
+  background: #22304a;
+  color: #e7eefb;
+  font-size: 15px;
+  cursor: pointer;
+}
+#loading3d .load3d-skip:active { transform: scale(0.97); }
+
+/* Экран ошибки WebGL */
+#nolwebgl {
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+  background: rgba(5, 8, 16, 0.95);
+  color: #dbe6f5;
+  font-family: system-ui, sans-serif;
+}
+#nolwebgl.show { display: flex; }
+#nolwebgl button {
+  padding: 10px 22px;
+  border-radius: 10px;
+  border: 1px solid rgba(140, 180, 240, 0.5);
+  background: #22304a;
+  color: #e7eefb;
+  font-size: 15px;
+}
+
+/* ── Телефоны: компактный титул, кнопки «Играть» всегда на экране ── */
+@media (max-width: 560px), (max-height: 720px) {
+  .overlay-screen { align-items: flex-start; padding: 10px; }
+  .title-card { padding: 14px 14px 16px; margin: 0 auto; }
+  .title-icon { width: 84px; height: 84px; border-radius: 20px; margin-bottom: 6px; }
+  .title-badge { font-size: 9.5px; letter-spacing: 1px; padding: 3px 8px; margin-bottom: 6px; }
+  .game-logo { font-size: clamp(24px, 8vw, 32px); }
+  .game-subtitle {
+    font-size: 11.5px;
+    line-height: 1.4;
+    max-height: 4.2em;
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+  .update-banner-btn { font-size: 11.5px; padding: 7px 10px; }
+  .title-3d-chips { display: none; }
+  .title-features { display: none; }
+  .title-actions { gap: 8px; margin-top: 10px; }
+  .title-actions .primary-btn { padding: 12px 14px; font-size: 15px; }
+  .update-box { max-height: 72vh; }
+}
+
+/* Узкие экраны: размеры заданы переменными выше, отдельный transform
+   не нужен — он создавал «плавающие» кнопки поверх соседних элементов. */
+
+/* ── Раскладка HUD в 3D: мини-карта справа, полосы по центру, меню слева ──
+   В 2D панель полос и мини-карта стоят в одном ряду .hud-top; в 3D мини-карта
+   ушла в #hud3d, поэтому ряд перестраиваем, иначе кнопки меню налезают на полосы. */
+body.mode3d #hud { z-index: 14; }
+body.mode3d .hud-top {
+  align-items: flex-start;
+  padding-top: 4px;
+  padding-right: calc(8px + 84px + 8px);   /* место под компактную мини-карту 3D */
+}
+/* Информационная панель героя компактнее: только суть, меньше высоты */
+body.mode3d .hud-bars-card {
+  max-width: 236px;
+  min-width: 0;
+  padding: 5px 7px;
+  border-width: 1.5px;
+  border-radius: 10px;
+  background: rgba(11, 17, 30, 0.62);
+  opacity: var(--hud-opacity, 1);
+}
+body.mode3d .hud-bars-card .hero-header { margin-bottom: 3px; gap: 4px; }
+body.mode3d .lvl-pill { font-size: 10px; padding: 1px 5px; }
+body.mode3d .biome-pill { font-size: 10px; max-width: 110px; }
+body.mode3d .bar-row { margin-bottom: 2px; gap: 3px; }
+body.mode3d .bar-track { height: 9px; border-radius: 3px; }
+body.mode3d .bar-track.small { max-width: 44px; height: 7px; }
+body.mode3d .bar-track.thin { height: 4px; }
+body.mode3d .bar-text { font-size: 8.5px; }
+body.mode3d .bar-icon { font-size: 9px; width: 11px; }
+body.mode3d .currency-row { margin-top: 3px; gap: 3px; font-size: 9.5px; }
+body.mode3d .stat-chip { padding: 1px 4px; gap: 2px; border-radius: 4px; }
+body.mode3d .px-icon { width: 12px; height: 12px; }
+body.mode3d .px-icon-w { height: 12px; }
+body.mode3d .weapon-switch-chip { padding: 1px 5px; font-size: 9px; }
+body.mode3d .hud-center-info {
+  /* В 3D трекер квеста — центральная ячейка верхней сетки: без absolute,
+     поэтому он не может оказаться поверх панели героя или мини-карты. */
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  max-width: 240px;
+  justify-self: center;
+  align-self: start;
+}
+body.mode3d .hud-right-top { display: none; }          /* заменён мини-картой 3D */
+/* Уведомления в 3D: под панелью героя, левым краем в safe-area.
+   В портрете верхняя сетка двухстрочная, и трекер квеста занимает вторую
+   строку слева — уведомления встают ПОД ним, не пересекаясь с ним. */
+body.mode3d .toast-stack {
+  top: calc(max(8px, env(safe-area-inset-top)) + 78px);
+  left: max(10px, env(safe-area-inset-left));
+  width: min(52vw, 260px);
+  z-index: 21;
+}
+@media (max-aspect-ratio: 1/1) {
+  body.mode3d .toast-stack { top: calc(max(8px, env(safe-area-inset-top)) + 128px); }
+}
+/* Колонка разделов в 3D: положение и размеры задаёт область .hud3d-tr
+   (поток + --hud-u). Здесь только направление — колонка, не ряд. */
+body.mode3d .hud3d-menu {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  max-width: none;
+}
+
+@media (max-width: 620px) {
+  body.mode3d .hud-bars-card { max-width: 190px; }
+  /* Трекер квеста — компактной полоской в центральной ячейке верхней сетки */
+  body.mode3d .hud-center-info { max-width: 180px; }
+  body.mode3d .quest-tracker { padding: 3px 7px; border-width: 1.5px; border-radius: 8px; }
+  body.mode3d .qt-title, body.mode3d .qt-goal { font-size: 9.5px; }
+  body.mode3d .boss-banner { padding: 3px 7px; border-width: 1.5px; }
+  body.mode3d .boss-name { font-size: 9.5px; margin-bottom: 2px; }
+  body.mode3d .boss-bar-track { height: 7px; }
+}
+
+/* 3D-холст: отдельный canvas, чтобы WebGL-контекст не конфликтовал с 2D */
+#game-canvas-3d {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: none;
+  z-index: 1;
+  touch-action: none;
+}
+body.mode3d #game-canvas-3d { display: block; }
+body.mode3d #game-canvas { visibility: hidden; }
+body.mode2d #game-canvas { visibility: visible; }
+
+/* В 3D-режиме плавающая кнопка взаимодействия скрыта полностью: там работает
+   своя кнопка в боевой области (.a3d.interact) плюс баннер
+   #btn3d-interact-main. Раньше она висела на top:46% справа и на низких
+   экранах ложилась на колонку разделов. */
+body.mode3d .interact-btn { display: none !important; }
+
+/* Баннер взаимодействия: строка над боевым кластером в области bottom-right.
+   Появляется, когда рядом есть объект, и не перекрывает ни одну кнопку —
+   он занимает своё место в потоке области, а не висит поверх. */
+.a3d-interact-banner {
+  display: flex;
+  align-items: center;
+  gap: clamp(4px, calc(6 * var(--hud-u)), 6px);
+  padding: clamp(4px, calc(6 * var(--hud-u)), 6px) clamp(8px, calc(12 * var(--hud-u)), 12px);
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 220, 130, 0.9);
+  background: linear-gradient(150deg, rgba(251, 191, 36, 0.95), rgba(217, 119, 6, 0.95));
+  color: #1a1206;
+  font-family: inherit;
+  font-size: clamp(8px, calc(12 * var(--hud-u)), 12px);
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  pointer-events: auto;
+  cursor: pointer;
+  max-width: 58vw;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  animation: interactPop 0.2s ease-out;
+  align-self: flex-end;
+}
+.a3d-interact-banner.hidden { display: none !important; }
+.a3d-interact-banner:active { transform: scale(0.97); }
+.aib-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@keyframes interactPop {
+  from { opacity: 0; transform: translateY(6px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+/* Подсветка кнопки взаимодействия на 3D-HUD, когда рядом есть объект */
+.a3d.interact.hint {
+  border-color: rgba(255, 220, 130, 0.95);
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.28), 0 6px 18px rgba(0, 0, 0, 0.5);
+  animation: hintPulse 1.4s ease-in-out infinite;
+}
+@keyframes hintPulse {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.18), 0 6px 18px rgba(0, 0, 0, 0.5); }
+  50% { box-shadow: 0 0 0 7px rgba(251, 191, 36, 0.10), 0 6px 18px rgba(0, 0, 0, 0.5); }
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ЗАСТАВКА VEXMORA STUDIO
+   Показывается один раз при запуске, поверх всех слоёв. Палитра —
+   чёрный, серебро, сталь: ничего цветного, чтобы не спорить с игрой.
+   Вся анимация на CSS-трансформах и opacity: их считает композитор,
+   поэтому заставка не грузит ни CPU, ни GPU даже на слабом телефоне.
+   ═══════════════════════════════════════════════════════════════════ */
+.studio-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 260;                 /* выше оверлея загрузки (200) и модалок (210) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(38, 45, 58, 0.55), rgba(2, 3, 6, 0.98) 62%),
+    #000;
+  /* Плавный уход заставки: слой гаснет и «отпускает» ввод */
+  transition: opacity 0.85s cubic-bezier(0.4, 0, 0.2, 1),
+              visibility 0s linear 0.85s,
+              transform 0.85s cubic-bezier(0.4, 0, 0.2, 1);
+  opacity: 1;
+  visibility: visible;
+}
+.studio-intro.leaving {
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(1.04);       /* лёгкий «уход в глубину», как в кино */
+  pointer-events: none;
+}
+/* Второй показ за один запуск не нужен (возврат в меню из игры) */
+.studio-intro.done { display: none !important; }
+
+.studio-fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  animation: fxIn 1.8s ease-out 0.9s forwards;
+}
+
+.studio-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  padding: 0 24px;
+  text-align: center;
+  /* Логотип «всплывает» из темноты */
+  animation: stageIn 1.5s cubic-bezier(0.16, 1, 0.3, 1) 0.15s both;
+}
+
+/* Эмблема: щит со звездой, серебряный градиент */
+.studio-emblem {
+  width: clamp(74px, 19vw, 116px);
+  height: clamp(74px, 19vw, 116px);
+  margin-bottom: clamp(16px, 3.4vh, 30px);
+  animation: emblemIn 1.9s cubic-bezier(0.16, 1, 0.3, 1) 0.35s both;
+  filter: drop-shadow(0 0 18px rgba(200, 214, 232, 0.22));
+}
+.emblem-svg { width: 100%; height: 100%; display: block; }
+.emblem-star {
+  transform-origin: 50% 50%;
+  animation: starPulse 4.5s ease-in-out 1.6s infinite;
+}
+
+/* Название: серебро с бликом, который проходит по буквам */
+.studio-wordmark {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: clamp(8px, 1.8vw, 16px);
+  flex-wrap: wrap;
+}
+.studio-name {
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: clamp(34px, 9.4vw, 76px);
+  font-weight: 300;             /* тонкое начертание = премиальность */
+  letter-spacing: clamp(6px, 1.9vw, 15px);
+  line-height: 1;
+  text-transform: uppercase;
+  /* Блик идёт по металлу: тёмная сталь → белое серебро → сталь */
+  background: linear-gradient(100deg,
+    #6d7684 0%, #aab4c2 22%, #ffffff 42%, #f2f5f9 48%,
+    #c3ccd8 56%, #8d97a5 78%, #6d7684 100%);
+  background-size: 260% 100%;
+  background-position: 130% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: silverSweep 3.4s cubic-bezier(0.3, 0, 0.2, 1) 0.7s forwards;
+}
+.studio-sub {
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: clamp(12px, 2.6vw, 21px);
+  font-weight: 300;
+  letter-spacing: clamp(5px, 1.4vw, 11px);
+  text-transform: uppercase;
+  color: #8d97a5;
+  padding-bottom: 0.25em;
+  animation: subIn 1.4s ease-out 1.15s both;
+}
+
+/* Тонкая стальная линия под названием */
+.studio-rule {
+  width: clamp(150px, 42vw, 330px);
+  height: 1px;
+  margin: clamp(14px, 2.8vh, 26px) 0 clamp(12px, 2.2vh, 20px);
+  background: linear-gradient(90deg, transparent, rgba(190, 202, 218, 0.75), transparent);
+  transform: scaleX(0);
+  animation: ruleIn 1.5s cubic-bezier(0.16, 1, 0.3, 1) 1.35s forwards;
+}
+
+/* Девиз */
+.studio-tagline {
+  margin: 0;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: clamp(9.5px, 2.1vw, 13px);
+  font-weight: 400;
+  letter-spacing: clamp(3.4px, 0.95vw, 6.5px);
+  text-transform: uppercase;
+  color: #9aa4b2;
+  animation: taglineIn 1.5s ease-out 1.7s both;
+}
+
+/* Кнопка пропуска — маленькая, в углу, не мешает логотипу */
+.studio-skip {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  padding: 9px 16px;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 11px;
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: #8d97a5;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(190, 202, 218, 0.22);
+  border-radius: 999px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  animation: skipIn 1s ease-out 1.9s both;
+  transition: color 0.25s, border-color 0.25s, background 0.25s;
+}
+.studio-skip:active,
+.studio-skip:hover {
+  color: #e8edf3;
+  border-color: rgba(224, 232, 242, 0.5);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ── Ключевые кадры ── */
+@keyframes stageIn {
+  from { opacity: 0; transform: translateY(26px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes emblemIn {
+  0%   { opacity: 0; transform: scale(0.55) rotate(-8deg); }
+  60%  { opacity: 1; transform: scale(1.06) rotate(1deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+@keyframes silverSweep {
+  from { background-position: 130% 0; }
+  to   { background-position: -30% 0; }
+}
+@keyframes subIn {
+  from { opacity: 0; letter-spacing: 0.6em; }
+  to   { opacity: 1; letter-spacing: clamp(5px, 1.4vw, 11px); }
+}
+@keyframes ruleIn {
+  from { transform: scaleX(0); opacity: 0; }
+  to   { transform: scaleX(1); opacity: 1; }
+}
+@keyframes taglineIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes skipIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fxIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes starPulse {
+  0%, 100% { opacity: 0.85; transform: scale(1); }
+  50%      { opacity: 1;    transform: scale(1.045); }
+}
+
+/* Уважаем системную настройку «меньше движения» */
+@media (prefers-reduced-motion: reduce) {
+  .studio-stage, .studio-emblem, .studio-name, .studio-sub,
+  .studio-rule, .studio-tagline, .studio-skip, .studio-fx, .emblem-star {
+    animation: none !important;
+  }
+  .studio-name { background-position: 50% 0; }
+  .studio-rule { transform: scaleX(1); }
+}
