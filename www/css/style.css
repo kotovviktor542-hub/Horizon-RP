@@ -1228,7 +1228,6 @@ body.mode2d .hud3d { display: none !important; }
   display: flex;
   align-items: center;
   justify-content: center;
-  backdrop-filter: blur(2px);
   opacity: var(--hud-opacity);
 }
 .stick3d-knob {
@@ -1292,7 +1291,6 @@ body.mode2d .hud3d { display: none !important; }
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
   -webkit-tap-highlight-color: transparent;
   opacity: var(--hud-opacity);
-  backdrop-filter: blur(2px);
 }
 .a3d-skill small {
   position: absolute;
@@ -1350,7 +1348,6 @@ body.mode2d .hud3d { display: none !important; }
   transition: transform 0.06s ease, box-shadow 0.06s ease, background 0.12s;
   -webkit-tap-highlight-color: transparent;
   opacity: var(--hud-opacity);
-  backdrop-filter: blur(2px);
 }
 .a3d span {
   font-size: 8px;
@@ -1521,7 +1518,6 @@ body.mode2d .hud3d { display: none !important; }
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
   cursor: pointer;
   opacity: var(--hud-opacity);
-  backdrop-filter: blur(2px);
 }
 .icon-btn3d:active { transform: scale(0.94); }
 
@@ -1672,7 +1668,13 @@ body.mode2d .hud3d { display: none !important; }
 
 /* Плавное появление игры */
 #game-canvas { background: #05070f; }
-body.mode3d #hud .hud-bars-card { backdrop-filter: blur(4px); }
+/* Раньше панель героя размывала кадр под собой (blur 4px), а вместе с ней
+   «мыльными» пятнами выглядели кнопки и джойстик: глаз читает размытие как
+   потерю резкости ВСЕЙ картинки, хотя 3D-сцена под ним рисуется чётко.
+   Теперь плотный градиент вместо размытия — читаемость та же, кадр резкий. */
+body.mode3d #hud .hud-bars-card {
+  background: linear-gradient(180deg, rgba(11, 17, 30, 0.82), rgba(11, 17, 30, 0.66));
+}
 
 /* Индикатор загрузки 3D */
 #loading3d {
@@ -1794,7 +1796,6 @@ body.mode3d .hud-bars-card {
   border-width: 1.5px;
   border-radius: 10px;
   background: rgba(11, 17, 30, 0.62);
-  backdrop-filter: blur(3px);
   opacity: var(--hud-opacity, 1);
 }
 body.mode3d .hud-bars-card .hero-header { margin-bottom: 3px; gap: 4px; }

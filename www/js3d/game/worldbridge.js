@@ -238,7 +238,21 @@ export class World3D {
       c._prevPos = { x: pos.x, z: pos.z };
       // Дальние враги не рисуются: модель остаётся в сцене, но без draw call
       const radius = (this.drawDistance && (this.drawDistance.enemy ?? ENEMY_DRAW_RADIUS)) || ENEMY_DRAW_RADIUS;
-      c.root.visible = (Math.hypot(pos.x - hp3.x, pos.z - hp3.z) < radius);
+      const distToHero = Math.hypot(pos.x - hp3.x, pos.z - hp3.z);
+      c.root.visible = distToHero < radius;
+      // Детализация по дальности: вплотную — полная модель с тенями, на
+      // средней дистанции тень выключается (её всё равно не видно, а второй
+      // проход рендера стоит дорого), совсем далеко — модель уже скрыта выше.
+      // Тени раньше отбрасывали ВСЕ враги в радиусе отрисовки, то есть даже
+      // те, у кого тень занимает три пикселя.
+      const shadowRadius = (this.drawDistance && (this.drawDistance.enemy ?? ENEMY_DRAW_RADIUS)) * 0.45;
+      const wantShadow = distToHero < shadowRadius;
+      if (c.root.castShadow !== undefined && !c.root.isInstancedMesh) {
+        if (c.root.userData.shadowOn !== wantShadow) {
+          c.root.userData.shadowOn = wantShadow;
+          c.root.traverse((o) => { if (o.isMesh) o.castShadow = wantShadow; });
+        }
+      }
       const speed = Math.max(Math.hypot(enemy.vx || 0, enemy.vy || 0) * WORLD_SCALE, vel3);
       // 2D-угол (atan2(y, x)) → поворот вокруг оси Y в three.js
       const facing2D = Math.abs(speed) > 0.02

@@ -162,8 +162,10 @@ export class TitleScene {
     renderer.setPixelRatio?.(this._pixelRatio());
     renderer.setSize?.(this._width(), this._height(), false);
     if (renderer.outputColorSpace !== undefined) renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    // Тот же тон-маппинг, что в игре: иначе герой в меню и герой в мире
+    // выглядят по-разному по контрасту и насыщенности.
+    renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.02;
     if (renderer.shadowMap) {
       renderer.shadowMap.enabled = p.shadows;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;

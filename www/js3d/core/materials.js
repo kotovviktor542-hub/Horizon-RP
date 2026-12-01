@@ -50,7 +50,12 @@ export function getMaxAnisotropy() { return maxAnisotropy; }
 // Сколько анизотропии дать текстуре на данном качестве: не больше, чем умеет
 // железо, и не больше, чем позволяет пресет.
 function anisoFor(quality) {
-  const want = quality === 'ultra' ? 16 : quality === 'low' ? 2 : 8;
+  // Сколько анизотропии просить под уровень качества. Раньше «Среднее» просило
+  // 8, «Высокое» — тоже 8: текстуры под острым углом (трава, крыши, дороги)
+  // оставались мыльными даже на высоком пресете. Теперь 8 / 16 / 16 —
+  // в пределах того, что умеет драйвер (обычно 16). Стоит это доли
+  // миллисекунды, а видно сразу.
+  const want = quality === 'ultra' ? 16 : quality === 'high' ? 16 : quality === 'low' ? 2 : 8;
   return Math.max(1, Math.min(want, maxAnisotropy));
 }
 
@@ -499,6 +504,46 @@ export const MATERIAL_SPECS = {
   }
 };
 
+// ── Выразительность рельефа по материалам ────────────────────────────────
+// Раньше normalScale был ОДИН на все 26 материалов (0.85), а сила нормалей —
+// 3.2. Из-за этого камень, дерево и ткань выглядели одинаково «гладкими»:
+// разные цвета были, а разной поверхности нет. Рельеф — то, чем глаз отличает
+// камень от дерева, поэтому сила нормалей и высота бугров задаются отдельно.
+//
+// detail — множитель нормалей (1.0 = базовый), bump — сила карты высот.
+const SURFACE = {
+  rock:    { detail: 1.45, bump: 4.6 },   // гранит: сколы, грани, крупный рельеф
+  stone:   { detail: 1.35, bump: 4.2 },   // тёсаный камень стен
+  asphalt: { detail: 1.10, bump: 3.4 },
+  brick:   { detail: 1.30, bump: 4.8 },   // швы кладки читаются как канавки
+  bark:    { detail: 1.60, bump: 5.2 },   // кора: глубокие продольные борозды
+  wood:    { detail: 1.15, bump: 3.6 },   // доски: волокна, но без «коры»
+  iron:    { detail: 0.70, bump: 2.2 },   // кованое железо: вмятины, не бугры
+  metal:   { detail: 0.65, bump: 2.0 },
+  gold:    { detail: 0.55, bump: 1.8 },   // золото гладкое, блеск делает работу
+  cloth:   { detail: 0.95, bump: 2.4 },   // ткань: мелкое плетение
+  canvas:  { detail: 1.00, bump: 2.6 },
+  leather: { detail: 1.05, bump: 2.8 },   // кожа: складки и зерно
+  fur:     { detail: 1.25, bump: 3.2 },   // мех: ворс
+  skin:    { detail: 0.55, bump: 1.6 },   // кожа персонажа почти гладкая
+  dirt:    { detail: 1.15, bump: 3.4 },
+  grass:   { detail: 1.05, bump: 2.8 },
+  sand:    { detail: 0.80, bump: 2.0 },   // песок мелкий и мягкий
+  snow:    { detail: 0.70, bump: 1.8 },
+  ice:     { detail: 0.85, bump: 2.4 },
+  glass:   { detail: 0.40, bump: 1.2 },
+  roof:    { detail: 1.20, bump: 3.8 },   // черепица: волны и стыки
+  thatch:  { detail: 1.30, bump: 3.6 },
+  leaves:  { detail: 1.10, bump: 3.0 },
+  pine:    { detail: 1.20, bump: 3.2 },
+  bone:    { detail: 0.90, bump: 2.6 },
+  ash:     { detail: 0.95, bump: 2.4 },
+  swamp:   { detail: 1.00, bump: 2.6 }
+};
+export function surfaceDetail(name) {
+  return SURFACE[name] || { detail: 1.0, bump: 3.2 };
+}
+
 // ── Публичный API ────────────────────────────────────────────────────────
 // Режим «сначала цвет, потом текстуры»: включается на время старта игры,
 // чтобы телефон не замирал на генерации всех карт сразу.
@@ -550,11 +595,13 @@ export function createMaterial(name, opts = {}) {
       }
     }
     if (spec.height && (quality === 'high' || quality === 'ultra')) {
-      const nrm = normalTexture(size, spec.height, 3.2);
+      const surf = surfaceDetail(name);
+      const nrm = normalTexture(size, spec.height, surf.bump);
       if (nrm) {
         params.normalMap = nrm;
         params.normalMap.repeat.set(opts.repeat || 1, opts.repeat || 1);
-        params.normalScale = new THREE.Vector2(0.85, 0.85);
+        const k = 0.85 * surf.detail;
+        params.normalScale = new THREE.Vector2(k, k);
       }
     }
     if (quality !== 'low') {
@@ -731,7 +778,12 @@ export function applyJob(mat, job, opts = {}) {
   } else if (job.kind === 'normal') {
     if (mat.normalMap) mat.normalMap.dispose();
     mat.normalMap = tex;
-    mat.normalScale = new THREE.Vector2(0.85, 0.85);
+    // Имя материала берём из mat.name: applyJob не получает его отдельным
+    // аргументом, а прежняя правка обращалась к несуществующей переменной
+    // name и роняла весь запуск 3D (ReferenceError в кадре апгрейда текстур).
+    const surf = surfaceDetail(mat.name || job.name || '');
+    const k = 0.85 * surf.detail;
+    mat.normalScale = new THREE.Vector2(k, k);
   } else {
     if (mat.roughnessMap) mat.roughnessMap.dispose();
     mat.roughnessMap = tex;
@@ -765,11 +817,13 @@ function paintMaps(mat, name, opts = {}) {
       }
     }
     if (spec.height && (quality === 'high' || quality === 'ultra')) {
-      const nrm = normalTexture(size, spec.height, 3.2);
+      const surf = surfaceDetail(name);
+      const nrm = normalTexture(size, spec.height, surf.bump);
       if (nrm) {
         mat.normalMap = nrm;
         mat.normalMap.repeat.set(opts.repeat || 1, opts.repeat || 1);
-        mat.normalScale = new THREE.Vector2(0.85, 0.85);
+        const k = 0.85 * surf.detail;
+        mat.normalScale = new THREE.Vector2(k, k);
       }
     }
     if (quality !== 'low') {

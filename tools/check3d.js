@@ -943,5 +943,113 @@ ok('Очистка сцены без ошибок', true);
     eng.world.buildings.every(b => b.colW >= 40 && b.colH >= 34), 'colW/colH заданы по геометрии модели');
 }
 
+// 8.5.20 ВИЗУАЛЬНЫЙ РЕМАСТЕР: резкость картинки и бюджет производительности
+//
+// Почему отдельный тест. «Мыло» — не косметика, а измеримые параметры:
+// плотность пикселей кадра, анизотропия текстур, сила нормалей, пол
+// динамического разрешения и дальность LOD. Все они раньше были выставлены
+// так, что картинка мылилась, и ни один тест этого не замечал.
+{
+  const D = await import(`${ROOT}/www/js/dpi.js`);
+
+  // 1. Плотность кадра на реальном телефоне. DPR 3, экран 1080×2400.
+  const phone = { width: 412, height: 915, dpr: 3 };
+  const dHigh = D.screenDensity('high', phone);
+  const dUltra = D.screenDensity('ultra', phone);
+  ok('Резкость: «Высокое» рисует минимум 1.75× от CSS', dHigh >= 1.74,
+    `${dHigh}× (${(412 * dHigh * 915 * dHigh / 1e6).toFixed(2)} Мпикс)`);
+  ok('Резкость: «Ультра» заметно плотнее «Высокого»', dUltra > dHigh + 0.5, `${dHigh}× → ${dUltra}×`);
+  // И при этом кадр не выходит за бюджет пикселей
+  const mp = 412 * dUltra * 915 * dUltra / 1e6;
+  ok('Резкость: даже «Ультра» в бюджете пикселей Android', mp <= D.PIXEL_BUDGET.ultra / 1e6 + 0.1,
+    `${mp.toFixed(2)} Мпикс ≤ ${(D.PIXEL_BUDGET.ultra / 1e6).toFixed(1)}`);
+
+  // 2. Пол динамического разрешения: раньше просадка FPS роняла картинку
+  //    до 0.45 от плотности — это и было «мыло в бою».
+  const G3 = await import(`${ROOT}/www/js3d/game/game3d.js`);
+  // В headless нет WebGL: подставляем заглушку рендерера (как в тесте выше)
+  const stubR = {
+    setPixelRatio() {}, setSize() {}, dispose() {},
+    shadowMap: { enabled: false, type: 0, needsUpdate: false },
+    capabilities: { getMaxAnisotropy: () => 16, isWebGL2: true },
+    info: { autoReset: true, render: {} },
+    outputColorSpace: '', toneMapping: 0, toneMappingExposure: 1
+  };
+  // Полноценный движок (у Game3D в конструкторе собирается мир):
+  // минимальный, но с игроком и миром, иначе _initWorld падает.
+  const Engine2 = (await import(`${ROOT}/www/js/engine.js`)).GameEngine;
+  const engR = new Engine2({ enabled: false, play() {}, unlock() {} });
+  const g = new G3.Game3D(shimElement('canvas'), engR, {
+    quality3d: 'high', externalLoop: true, rendererFactory: () => stubR
+  });
+  ok('Резкость: динамическое разрешение не падает ниже 0.70',
+    g._resScaleMin >= 0.70, `пол ${g._resScaleMin}`);
+  // Итоговая резкость в худшем случае: плотность × пол
+  const worst = dHigh * g._resScaleMin;
+  ok('Резкость: в худшем случае кадр не мыльнее 1.2× CSS', worst >= 1.2, `${worst.toFixed(2)}×`);
+
+  // 3. Анизотропия текстур по пресетам: чем ниже, тем мыльнее поверхность
+  //    под углом (трава, крыши, дороги).
+  const presets = G3.QUALITY_PRESETS;
+  ok('Резкость: анизотропия растёт с пресетом',
+    presets.low.anisotropy < presets.medium.anisotropy &&
+    presets.medium.anisotropy < presets.high.anisotropy &&
+    presets.high.anisotropy >= 16,
+    `low ${presets.low.anisotropy} / medium ${presets.medium.anisotropy} / high ${presets.high.anisotropy}`);
+  ok('Резкость: дальность отрисовки врагов выросла (дальние не «пропадают»)',
+    presets.high.drawDistance.enemy >= 95 && presets.ultra.drawDistance.boss >= 150,
+    `high ${presets.high.drawDistance.enemy} / ultra ${presets.ultra.drawDistance.boss}`);
+
+  // 4. Рельеф: профиль детализации и полосы LOD
+  const { TerrainManager } = await import(`${ROOT}/www/js3d/world/terrain.js`);
+  const t = new TerrainManager(scene, null, 'high');
+  t.setQuality('high');
+  ok('Рельеф: ближние чанки детальнее прежних 16 сегментов',
+    t.lodSegs[0] >= 28, `${t.lodSegs.join('/')} сегментов по LOD`);
+  ok('Рельеф: полная детализация держится до ~16 м, а не до 10',
+    t.lodBands[0] >= 2.5, `полоса LOD0 ${t.lodBands[0]} чанка = ${Math.round(t.lodBands[0] * 6.4)} м`);
+  const ultraT = new TerrainManager(scene, null, 'ultra');
+  ultraT.setQuality('ultra');
+  ok('Рельеф: «Ультра» детальнее «Высокого»', ultraT.lodSegs[0] > t.lodSegs[0],
+    `${t.lodSegs[0]} → ${ultraT.lodSegs[0]}`);
+
+  // 5. Материалы: поверхности должны РАЗЛИЧАТЬСЯ рельефом, а не только цветом
+  const M = await import(`${ROOT}/www/js3d/core/materials.js`);
+  const detail = (n) => M.surfaceDetail(n).detail;
+  const pairs = [
+    ['rock', 'cloth', 'камень жёстче ткани'],
+    ['bark', 'metal', 'кора грубее металла'],
+    ['wood', 'gold', 'дерево грубее золота'],
+    ['fur', 'skin', 'мех грубее кожи'],
+    ['brick', 'glass', 'кладка грубее стекла']
+  ];
+  const bad = pairs.filter(([a, b]) => !(detail(a) > detail(b) * 1.2));
+  ok('Материалы: поверхности различаются рельефом', bad.length === 0,
+    pairs.map(([a, b]) => `${a} ${detail(a).toFixed(2)} > ${b} ${detail(b).toFixed(2)}`).join('; '));
+
+  // 6. Тени: второй проход рендера не должен трогать всех врагов подряд
+  const wb = fs.readFileSync(`${ROOT}/www/js3d/game/worldbridge.js`, 'utf8');
+  ok('Тени: у врагов тень включается только вблизи', /wantShadow = distToHero < shadowRadius/.test(wb),
+    'тени дальних врагов не стоят второго прохода');
+
+  // 6б. Пересборка чанка при смене LOD должна влезать в кадр: бюджет
+  //     перестроек — 2 чанка на кадр, значит один чанк обязан стоить
+  //     заметно меньше 8 мс, иначе рывок при ходьбе.
+  const tBench = new TerrainManager(scene, null, 'high');
+  tBench.setQuality('high');
+  const t0 = performance.now();
+  for (let i = 0; i < 6; i++) tBench.buildChunk(i, 0, i % 3);
+  const perChunk = (performance.now() - t0) / 6;
+  ok('Рельеф: пересборка чанка при смене LOD влезает в кадр',
+    perChunk < 4, `${perChunk.toFixed(2)} мс на чанк (бюджет 2 чанка/кадр)`);
+
+  // 7. Постобработка не должна мылить кадр: FXAA/SMAA поверх уже сглаженной
+  //    сцены размывает кромки, а блум «съедает» контраст фактур.
+  const cssGame = fs.readFileSync(`${ROOT}/www/css/style.css`, 'utf8');
+  const blur3d = (cssGame.match(/backdrop-filter:\s*blur/g) || []).length;
+  ok('Резкость: HUD не размывает игровое поле (backdrop-filter)', blur3d === 0,
+    `найдено размытий: ${blur3d}`);
+}
+
 console.log(`\nИТОГ: ${pass}/${pass + fail} проверок 3D-сцен и моста успешно${fail ? `, провалено: ${fail}` : ''}`);
 if (fail) process.exitCode = 1;

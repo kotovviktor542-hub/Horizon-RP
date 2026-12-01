@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { fbm, vnoise } from '../core/materials.js';
 import { CHUNK_SIZE, WORLD_SCALE, HEIGHT_SCALE, sampleHeight } from '../core/sky.js';
+import { getMaxAnisotropy } from '../core/materials.js';
 
 // Цвета биомов в линейном пространстве (совпадают с палитрой карты)
 export const BIOME_COLORS = {
@@ -37,6 +38,20 @@ export function heightAt(map, wx, wy) {
   return h * WORLD_SCALE;
 }
 
+// ── Профиль детализации рельефа ───────────────────────────────────────────
+// Раньше было жёстко: 16 сегментов на чанк (квад 4×4 м) и полосы 1.6/3.2
+// чанка — то есть уже с 10 метров земля шла в половинном разрешении, а с 20 —
+// в четвертном. Вблизи это читалось как «мыло» и «плывущие» склоны: гребни
+// сглаживались, а вместе с ними пропадали тени от микрорельефа.
+// Теперь у каждого уровня качества свой профиль, и полосы отодвинуты:
+// полная детализация держится до ~16 м, половина — до ~28 м.
+const LOD_PROFILES = {
+  low:    { segs: [16, 8, 4],  bands: [1.6, 3.2] },
+  medium: { segs: [20, 10, 5], bands: [2.0, 3.6] },
+  high:   { segs: [28, 14, 7], bands: [2.5, 4.2] },
+  ultra:  { segs: [36, 18, 9], bands: [3.0, 5.0] }
+};
+
 export class TerrainManager {
   constructor(scene, map, quality = 'high') {
     this.scene = scene;
@@ -60,6 +75,9 @@ export class TerrainManager {
     this.quality = quality;
     const settings = { low: 3, medium: 4, high: 5, ultra: 6 };
     this.viewRadius = settings[quality] || 4;
+    const p = LOD_PROFILES[quality] || LOD_PROFILES.high;
+    this.lodSegs = p.segs;
+    this.lodBands = p.bands;
   }
 
   // ── Вода: единая плоскость с шейдером (волны, отражение неба, прозрачность) ──
@@ -127,7 +145,11 @@ export class TerrainManager {
   buildChunk(cx, cy, lod = 0) {
     const map = this.map;
     const cells = Math.max(4, this.chunkCells);
-    const segs = { 0: cells, 1: Math.max(4, Math.round(cells / 2)), 2: Math.max(3, Math.round(cells / 4)) }[lod] || cells;
+    // Сегменты берём из профиля качества: чем выше пресет, тем мельче квад
+    // у ближних чанков (28–36 вместо жёстких 16). Высота — непрерывная
+    // функция, поэтому более частая выборка просто точнее повторяет рельеф.
+    const profile = this.lodSegs || LOD_PROFILES.high.segs;
+    const segs = profile[lod] || cells;
     const size = CHUNK_SIZE;
     const originX = cx * size;
     const originZ = cy * size;
@@ -254,7 +276,15 @@ export class TerrainManager {
     const albedo = new THREE.CanvasTexture(cvA);
     albedo.wrapS = albedo.wrapT = THREE.RepeatWrapping;
     albedo.colorSpace = THREE.SRGBColorSpace;
-    albedo.anisotropy = this.quality === 'ultra' ? 8 : 4;
+    // Анизотропия — ключ к резкости земли: она уходит в перспективу, и при
+    // значении 4 мип-уровни «замыливают» её уже в 5–8 метрах от камеры.
+    // Берём столько, сколько умеет драйвер (обычно 16).
+    albedo.anisotropy = Math.min(getMaxAnisotropy(), this.quality === 'low' ? 4 : 16);
+    // Трилинейная фильтрация: мипы честно смешиваются, но без «каши» на
+    // далёкой земле, которую даёт NearestMipmapFilter.
+    albedo.minFilter = THREE.LinearMipmapLinearFilter;
+    albedo.magFilter = THREE.LinearFilter;
+    albedo.generateMipmaps = true;
 
     // 2. Нормали: бугры, кочки, трещины
     const cvN = mk();
@@ -286,6 +316,8 @@ export class TerrainManager {
     normal.wrapS = normal.wrapT = THREE.RepeatWrapping;
     normal.colorSpace = THREE.NoColorSpace;
     normal.anisotropy = albedo.anisotropy;
+    normal.minFilter = THREE.LinearMipmapLinearFilter;
+    normal.magFilter = THREE.LinearFilter;
 
     this._detail = { albedo, normal };
     return this._detail;
@@ -335,8 +367,11 @@ export class TerrainManager {
     let lodSwaps = 0;
     const LOD_SWAP_BUDGET = 2;
     const HYST = 0.35;                       // запас в долях чанка от границы полос
-    const band = (d) => (d < 1.6 ? 0 : d < 3.2 ? 1 : 2);
-    const bandEdge = (lod) => (lod === 0 ? 1.6 : 3.2);
+    // Полосы из профиля качества (раньше были жёсткие 1.6 / 3.2 для всех):
+    // ближняя зона полной детализации теперь заметно больше.
+    const bands = this.lodBands || [2.0, 3.6];
+    const band = (d) => (d < bands[0] ? 0 : d < bands[1] ? 1 : 2);
+    const bandEdge = (lod) => (lod === 0 ? bands[0] : bands[1]);
 
     const needed = new Set();
     for (let dz = -R; dz <= R; dz++) {
@@ -345,7 +380,7 @@ export class TerrainManager {
         const dist = Math.hypot(dx, dz);
         if (dist > R + 0.5) continue;
         // LOD: ближние чанки полные, дальние — упрощённые
-        const lod = dist < 1.6 ? 0 : dist < 3.2 ? 1 : 2;
+        const lod = band(dist);
         const key = `${cx},${cz}`;
         needed.add(key);
         const existing = this.chunks.get(key);

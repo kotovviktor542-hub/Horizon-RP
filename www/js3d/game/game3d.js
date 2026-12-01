@@ -26,29 +26,33 @@ const QUALITY_PRESETS = {
   // стоило бы 13 Мпикс на кадр. Итоговая плотность считается в js/dpi.js:
   // min(реальный DPR, потолок пресета, бюджет пикселей). Адаптивное
   // разрешение (renderScale) добирает остальное, если кадры успевают.
+  // anisotropy — это НЕ «красивость», а резкость поверхностей под углом.
+  // Трава, крыши, дороги и стены видны с камеры почти плашмя: при анизотропии
+  // 1–2 они превращаются в мыльные полосы. Драйвер обычно умеет 16, поэтому
+  // даём щедро — стоит это доли миллисекунды, а картинку меняет сильнее всего.
   low: {
     label: 'Низкое', pixelRatio: 0.7, shadows: false, shadowSize: 512,
-    viewRadius: 2, aa: false, anisotropy: 1, particles: 0.4, weather: false, grass: false, softShadows: false,
+    viewRadius: 2, aa: false, anisotropy: 4, particles: 0.4, weather: false, grass: false, softShadows: false,
     dynamicLights: false, maxDynamic: 0, shadowDistance: 0,
-    drawDistance: { boss: 55, enemy: 45 }
+    drawDistance: { boss: 70, enemy: 55 }
   },
   medium: {
     label: 'Среднее', pixelRatio: 0.9, shadows: true, shadowSize: 1024,
-    viewRadius: 3, aa: false, anisotropy: 2, particles: 0.7, weather: true, grass: true, softShadows: false,
-    dynamicLights: false, maxDynamic: 0, shadowDistance: 34,
-    drawDistance: { boss: 75, enemy: 60 }
+    viewRadius: 3, aa: true, anisotropy: 8, particles: 0.7, weather: true, grass: true, softShadows: false,
+    dynamicLights: false, maxDynamic: 0, shadowDistance: 38,
+    drawDistance: { boss: 95, enemy: 75 }
   },
   high: {
     label: 'Высокое', pixelRatio: 1.1, shadows: true, shadowSize: 2048,
-    viewRadius: 4, aa: true, anisotropy: 4, particles: 1, weather: true, grass: true,
-    dynamicLights: false, maxDynamic: 0, shadowDistance: 48,
-    drawDistance: { boss: 90, enemy: 70 }
+    viewRadius: 4, aa: true, anisotropy: 16, particles: 1, weather: true, grass: true,
+    dynamicLights: false, maxDynamic: 0, shadowDistance: 55,
+    drawDistance: { boss: 120, enemy: 95 }
   },
   ultra: {
     label: 'Ультра', pixelRatio: 1.5, shadows: true, shadowSize: 2048,
-    viewRadius: 5, aa: true, anisotropy: 8, particles: 1.3, weather: true, grass: true,
-    dynamicLights: true, maxDynamic: 6, shadowDistance: 62,
-    drawDistance: { boss: 110, enemy: 85 }
+    viewRadius: 5, aa: true, anisotropy: 16, particles: 1.3, weather: true, grass: true,
+    dynamicLights: true, maxDynamic: 6, shadowDistance: 70,
+    drawDistance: { boss: 150, enemy: 115 }
   }
 };
 
@@ -77,7 +81,13 @@ export class Game3D {
     // Динамическое разрешение: если FPS низкий, сначала режем разрешение кадра,
     // а не весь пресет — картинка остаётся детальной, но плавность возвращается.
     this.renderScale = 1;
-    this._resScaleMin = 0.45;       // на слабых GPU разрешение может упасть сильнее
+    // НИЖНИЙ ПРЕДЕЛ ДИНАМИЧЕСКОГО РАЗРЕШЕНИЯ — главный источник «мыла» в движении.
+    // Раньше при просадке FPS масштаб падал до 0.45, то есть кадр рисовался
+    // меньше половины уже урезанной плотности (1.5 × 0.45 = 0.68 от CSS).
+    // Игрок видел резкую картинку в покое и замыленную в бою — именно это
+    // читается как «мыло». Теперь пол 0.70: разрешение почти не трогаем,
+    // а просадку компенсируем тенями и дальностью (см. _autoAdjustResolution).
+    this._resScaleMin = 0.70;
     // Режим резкости (DPI): auto/max/efficient выбирается в настройках и
     // определяет потолок плотности пикселей. См. js/dpi.js.
     this.sharpness = SHARPNESS_MODES.includes(engine.settings?.sharpness)
@@ -294,8 +304,12 @@ export class Game3D {
     renderer.setPixelRatio(this.density);
     renderer.setSize(window.innerWidth, window.innerHeight, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    // ACESFilmic сжимает светлые участки и «расстилает» контраст: камень и
+    // дерево начинают выглядеть одинаково серыми. Нейтральный тон-маппинг
+    // (NeutralToneMapping, есть в three 0.187) сохраняет локальный контраст
+    // и цвет — фактуры читаются. Фолбэк на ACES для старых сборок three.
+    renderer.toneMapping = THREE.NeutralToneMapping ?? THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = preset.shadows;
     // PCFSoft — 9 сэмплов на пиксель; на мобильном это заметно дороже. Мягкие
     // тени оставляем только «Высокому» и «Ультре».
@@ -383,7 +397,9 @@ export class Game3D {
       this.engine.saveGame?.(true);
     }
     this.renderScale = 1;              // начинаем с полного разрешения режима
-    this._resScaleMin = mode === 'efficient' ? 0.45 : 0.5;
+    // «Экономия» намеренно экономнее, но и здесь пол не ниже 0.60: ниже
+    // картинка распадается, и экономия FPS уже не оправдывает потерю резкости.
+    this._resScaleMin = mode === 'efficient' ? 0.60 : 0.70;
     this.resize();
     return true;
   }
@@ -768,13 +784,15 @@ export class Game3D {
   _autoAdjustResolution() {
     if (!this.renderer) return;
     let changed = false;
-    // Просадка — режем разрешение быстрее, чем поднимаем: стабильные 30–45 FPS
-    // важнее периодических всплесков до 60 с провалами.
-    if (this.fpsSmooth < 45 && this.renderScale > this._resScaleMin) {
-      this.renderScale = Math.max(this._resScaleMin, this.renderScale - 0.12);
+    // Режем разрешение МЕЛКИМИ шагами и только при устойчивой просадке:
+    // раньше один неудачный кадр ронял масштаб на 0.12 (12% резкости разом),
+    // и картинка «прыгала» по чёткости. Теперь шаг 0.05 и порог 38 FPS —
+    // до пола 0.70 разрешение дойдёт не раньше, чем просадка станет реальной.
+    if (this.fpsSmooth < 38 && this.renderScale > this._resScaleMin) {
+      this.renderScale = Math.max(this._resScaleMin, this.renderScale - 0.05);
       changed = true;
-    } else if (this.fpsSmooth > 55 && this.renderScale < 1) {
-      this.renderScale = Math.min(1, this.renderScale + 0.06);
+    } else if (this.fpsSmooth > 54 && this.renderScale < 1) {
+      this.renderScale = Math.min(1, this.renderScale + 0.04);
       changed = true;
     }
     if (changed) {

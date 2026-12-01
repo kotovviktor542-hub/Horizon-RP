@@ -1017,7 +1017,8 @@ test('27. 3D-ГРАФИКА: 4 уровня качества, тени, пого
     assert.ok(src.includes(`${q}: {`), `Должен быть пресет качества «${q}»`);
   }
   assert.ok(src.includes('shadowMap.enabled'), 'Тени должны включаться настройкой качества');
-  assert.ok(src.includes('ACESFilmicToneMapping'), 'Должен использоваться кинематографичный tone mapping');
+  assert.ok(/toneMapping = THREE\.(NeutralToneMapping|ACESFilmicToneMapping)/.test(src),
+    'Должен использоваться тон-маппинг (Neutral с фолбэком на ACES)');
   const sky = fs.readFileSync(path.join(rootDir, 'www/js3d/core/sky.js'), 'utf8');
   for (const w of ['rain', 'storm', 'snow', 'fog']) {
     assert.ok(sky.includes(`'${w}'`), `Погода «${w}» должна поддерживаться`);

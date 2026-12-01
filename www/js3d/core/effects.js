@@ -2,6 +2,7 @@
 // всплывающие числа урона и частицы погоды. Пул объектов без утечек.
 
 import * as THREE from 'three';
+import { getMaxAnisotropy } from './materials.js';
 
 const TAU = Math.PI * 2;
 
@@ -126,22 +127,32 @@ class DamageNumbers {
     const key = `${text}|${color}`;
     if (this.textures.has(key)) return this.textures.get(key);
     if (typeof document === 'undefined' || !document.createElement) return null;
+    // 512×256 при спрайте ~1 unit: на экране это ~60–90 физических пикселей,
+    // то есть текстура крупнее отображаемого размера и цифры остаются
+    // чёткими. Раньше буфер был 256×128 — на «Ультре» и Retina-экранах
+    // число урона читалось как серое пятно.
     const cv = document.createElement('canvas');
-    cv.width = 256; cv.height = 128;
+    cv.width = 512; cv.height = 256;
     const ctx = cv.getContext('2d');
     // Нет 2D-контекста (лимит канвасов/headless) — числа урона не рисуем,
     // но игра продолжает работать.
     if (!ctx || typeof ctx.fillText !== 'function') return null;
-    ctx.clearRect(0, 0, 256, 128);
-    ctx.font = 'bold 84px system-ui, -apple-system, sans-serif';
+    ctx.clearRect(0, 0, 512, 256);
+    ctx.font = 'bold 168px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 12;
+    ctx.lineWidth = 24;
     ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-    ctx.strokeText(text, 128, 64);
+    ctx.strokeText(text, 256, 128);
     ctx.fillStyle = color;
-    ctx.fillText(text, 128, 64);
+    ctx.fillText(text, 256, 128);
     const tex = new THREE.CanvasTexture(cv);
+    // Билинейная фильтрация без мипов: цифры не «звенят» и не мылятся при
+    // наклоне спрайта к камере.
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    tex.anisotropy = Math.min(getMaxAnisotropy(), 8);
     tex.needsUpdate = true;
     this.textures.set(key, tex);
     return tex;
