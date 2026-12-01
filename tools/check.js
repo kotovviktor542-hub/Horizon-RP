@@ -113,6 +113,12 @@ test('3. Герой: 4 направления, бег, прыжок + все 30 
   assert.equal(Object.keys(ENEMIES).length, 48);
 
   const eng = new GameEngine(noopSound);
+  // Герой неуязвим на время теста: ниже он прогоняет десятки кадров update(),
+  // а вокруг точки появления есть враги. Примерно в одном прогоне из десяти
+  // они успевали добить героя (hp 0, dead true), и performAttack() честно
+  // возвращал false — проверка «оружие без патронов бьёт» падала не из-за
+  // оружия, а из-за смерти в фоне. Так же поступают тесты 4 и 12.
+  eng.player.invulnTimer = 999;
   for (const [mx, my, expectedDir] of [[1, 0, 'right'], [-1, 0, 'left'], [0, -1, 'up'], [0, 1, 'down']]) {
     eng.update(0.04, { moveX: mx, moveY: my, sprintHeld: false, attackHeld: false });
     assert.equal(eng.player.facingDir, expectedDir);
