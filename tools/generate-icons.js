@@ -168,4 +168,4 @@ for (const [folder, legacySize, fgSize] of densities) {
 
 fs.mkdirSync('www', { recursive: true });
 fs.writeFileSync('www/icon.png', encodePNG(512, 512, resizeArea(art.rgba, art.width, art.height, 512, 512)));
-console.log('generate-icons: иконки приложения успешно созданы');
+console.log('generate-icons: иконки VEXMORA из арта AGE OF THE FALLEN GODS успешно созданы');

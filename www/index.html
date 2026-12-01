@@ -3,16 +3,577 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#090b12" />
-  <title>Новый проект</title>
+  <meta name="theme-color" content="#0b1220" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>VEXMORA 3D — Dark Fantasy Action RPG</title>
+  <link rel="icon" type="image/png" href="icon.png" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/three.module.js",
+      "three/addons/": "./vendor/three/addons/"
+    }
+  }
+  </script>
   <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/menu.css" />
 </head>
 <body>
-  <!-- Пустой каркас: содержимое игры будет добавлено по описанию концепции. -->
-  <main class="boot">
-    <h1 class="boot__title">Новый проект</h1>
-    <p class="boot__note">Каркас сборки готов. Наполнение — следующим шагом.</p>
-  </main>
+  <!-- 2D-слой: титульный фон, мини-карта и резервный режим без WebGL -->
+  <canvas id="game-canvas"></canvas>
+  <!-- 3D-фон главного меню: отдельный WebGL-канвас. У игры свой (ниже) —
+       два рендерера на одном канвасе конфликтуют состоянием контекста, а
+       освобождать чужой контекст при старте игры нельзя. -->
+  <canvas id="title-canvas-3d" class="title-canvas-3d"></canvas>
+  <!-- 3D-слой: основной рендер игры (three.js/WebGL) -->
+  <canvas id="game-canvas-3d"></canvas>
+
+  <!-- ЗАСТАВКА VEXMORA STUDIO: показывается один раз при запуске, поверх всего.
+       pointer-events включены — тап в любом месте пропускает её. -->
+  <div id="studio-intro" class="studio-intro" aria-label="VEXMORA STUDIO">
+    <canvas id="studio-fx" class="studio-fx"></canvas>
+    <div class="studio-stage">
+      <div class="studio-emblem" aria-hidden="true">
+        <svg viewBox="0 0 100 100" class="emblem-svg">
+          <defs>
+            <linearGradient id="emblemSilver" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#f4f6f9" />
+              <stop offset="45%" stop-color="#b9c2cf" />
+              <stop offset="55%" stop-color="#7d8794" />
+              <stop offset="100%" stop-color="#e8edf3" />
+            </linearGradient>
+          </defs>
+          <path d="M50 6 L88 28 L88 72 L50 94 L12 72 L12 28 Z" fill="none"
+                stroke="url(#emblemSilver)" stroke-width="1.6" opacity="0.85" />
+          <path d="M50 16 L79 33 L79 67 L50 84 L21 67 L21 33 Z" fill="none"
+                stroke="url(#emblemSilver)" stroke-width="0.9" opacity="0.55" />
+          <path d="M50 24 L58 48 L82 50 L58 52 L50 76 L42 52 L18 50 L42 48 Z"
+                fill="url(#emblemSilver)" class="emblem-star" />
+        </svg>
+      </div>
+      <div class="studio-wordmark">
+        <span class="studio-name">VEXMORA</span>
+        <span class="studio-sub">STUDIO</span>
+      </div>
+      <div class="studio-rule"></div>
+      <p class="studio-tagline">BEYOND THE ORDINARY</p>
+    </div>
+    <button class="studio-skip" type="button" aria-label="Пропустить заставку">Пропустить</button>
+  </div>
+
+  <!-- Экран загрузки 3D-движка -->
+  <div id="loading3d">
+    <div class="load3d-title">VEXMORA 3D</div>
+    <div class="load3d-bar"><div class="load3d-fill" id="load3d-fill"></div></div>
+    <div class="load3d-hint" id="load3d-hint">Загрузка мира…</div>
+    <!-- Появляется, если запуск 3D затянулся: игра всегда доступна в 2D -->
+    <button id="btn3d-skip" class="load3d-skip hidden">Играть в 2D</button>
+  </div>
+
+  <!-- Экран совместимости -->
+  <div id="nolwebgl">
+    <div style="font-size:22px;font-weight:700">WebGL недоступен</div>
+    <p style="max-width:420px;color:#9fb2cc;font-size:14px;line-height:1.55">
+      Для 3D-режима VEXMORA нужен WebGL. Устройство или браузер его не поддерживает.
+      Можно продолжить в классическом 2D-режиме — весь прогресс сохраняется.
+    </p>
+    <button id="btn-fallback-2d">▶ Играть в 2D-режиме</button>
+  </div>
+
+  <!-- ГЛАВНОЕ МЕНЮ VEXMORA — игровой титул поверх живой 3D-сцены.
+       Разметка намеренно «сценарная», а не карточная: фон, логотип, панель
+       кнопок и информационная полоса. Крупные текстовые блоки убраны —
+       описание мира переехало в раздел «МИР VEXMORA». -->
+  <section id="title-screen" class="overlay-screen menu-root">
+    <!-- Вуаль: мягкое затемнение по краям, чтобы текст читался на любом кадре -->
+    <div class="menu-vignette" aria-hidden="true"></div>
+    <div class="menu-scan" aria-hidden="true"></div>
+
+    <!-- ── Логотип ─────────────────────────────────────────────────── -->
+    <header class="menu-logo">
+      <div class="menu-logo-glow" aria-hidden="true"></div>
+      <div class="menu-logo-mark" aria-hidden="true">
+        <svg viewBox="0 0 100 100" class="logo-crest">
+          <defs>
+            <linearGradient id="crestGold" x1="0" y1="0" x2="0.3" y2="1">
+              <stop offset="0%" stop-color="#ffe9b0" />
+              <stop offset="42%" stop-color="#f2c14e" />
+              <stop offset="72%" stop-color="#b8862c" />
+              <stop offset="100%" stop-color="#f7d98a" />
+            </linearGradient>
+            <linearGradient id="crestViolet" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#c6a2ff" />
+              <stop offset="100%" stop-color="#6d3bd6" />
+            </linearGradient>
+          </defs>
+          <path d="M50 4 L91 27 L91 73 L50 96 L9 73 L9 27 Z" fill="none"
+                stroke="url(#crestViolet)" stroke-width="2.2" opacity="0.9" />
+          <path d="M50 13 L83 32 L83 68 L50 87 L17 68 L17 32 Z" fill="none"
+                stroke="url(#crestGold)" stroke-width="1" opacity="0.6" />
+          <path d="M50 22 L59 45 L84 50 L59 55 L50 78 L41 55 L16 50 L41 45 Z"
+                fill="url(#crestGold)" class="crest-star" />
+          <circle cx="50" cy="50" r="6.5" fill="#1a1030" opacity="0.85" />
+          <circle cx="50" cy="50" r="3.2" fill="url(#crestGold)" />
+        </svg>
+      </div>
+      <div class="menu-logo-word">
+        <h1 class="menu-wordmark">
+          <span class="wm-letter">V</span><span class="wm-letter">E</span><span class="wm-letter">X</span><span class="wm-letter">M</span><span class="wm-letter">O</span><span class="wm-letter">R</span><span class="wm-letter">A</span>
+        </h1>
+        <div class="menu-wordmark-rule" aria-hidden="true"></div>
+        <div class="menu-studio-line">
+          <span class="menu-studio">VEXMORA STUDIO</span>
+          <span class="menu-studio-dot">·</span>
+          <span class="menu-edition">AGE OF THE FALLEN GODS</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- ── Панель главного меню ────────────────────────────────────── -->
+    <nav class="menu-panel" id="menu-panel" aria-label="Главное меню">
+      <button class="menu-item is-primary" id="btn-new-game" type="button" data-menu="new">
+        <span class="mi-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M8 5.2v13.6L19 12z" /></svg>
+        </span>
+        <span class="mi-body">
+          <span class="mi-label">ИГРАТЬ</span>
+          <span class="mi-note" id="menu-new-note">Новое приключение</span>
+        </span>
+        <span class="mi-shine" aria-hidden="true"></span>
+      </button>
+
+      <button class="menu-item hidden" id="btn-continue-game" type="button" data-menu="continue">
+        <span class="mi-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M8 5.2v13.6L19 12z" /></svg>
+        </span>
+        <span class="mi-body">
+          <span class="mi-label">ПРОДОЛЖИТЬ</span>
+          <span class="mi-note" id="menu-save-note">Последняя сессия</span>
+        </span>
+        <span class="mi-shine" aria-hidden="true"></span>
+      </button>
+
+      <div class="menu-grid">
+        <button class="menu-item" id="btn-menu-character" type="button" data-menu="character">
+          <span class="mi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6" /><path d="M5 20c0-3.9 3.1-6.4 7-6.4s7 2.5 7 6.4z" /></svg>
+          </span>
+          <span class="mi-body">
+            <span class="mi-label">ПЕРСОНАЖ</span>
+            <span class="mi-note">Внешность и экипировка</span>
+          </span>
+        </button>
+
+        <button class="menu-item" id="btn-menu-inventory" type="button" data-menu="inventory">
+          <span class="mi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M6 9V7.5A2.5 2.5 0 0 1 8.5 5h7A2.5 2.5 0 0 1 18 7.5V9" /><rect x="4" y="9" width="16" height="10" rx="2.2" /><path d="M10 13h4" /></svg>
+          </span>
+          <span class="mi-body">
+            <span class="mi-label">ИНВЕНТАРЬ</span>
+            <span class="mi-note" id="menu-inv-note">Предметы и арсенал</span>
+          </span>
+        </button>
+
+        <button class="menu-item" id="btn-menu-settings" type="button" data-menu="settings">
+          <span class="mi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1" /><path d="M12 4.2v2.2M12 17.6v2.2M4.2 12h2.2M17.6 12h2.2M6.5 6.5l1.6 1.6M15.9 15.9l1.6 1.6M17.5 6.5l-1.6 1.6M8.1 15.9l-1.6 1.6" /></svg>
+          </span>
+          <span class="mi-body">
+            <span class="mi-label">НАСТРОЙКИ</span>
+            <span class="mi-note">Графика, звук, управление</span>
+          </span>
+        </button>
+
+        <button class="menu-item" id="btn-menu-world" type="button" data-menu="world">
+          <span class="mi-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2" /><path d="M4 12h16M12 3.8c2.6 2.3 3.9 5.1 3.9 8.2s-1.3 5.9-3.9 8.2c-2.6-2.3-3.9-5.1-3.9-8.2s1.3-5.9 3.9-8.2z" /></svg>
+          </span>
+          <span class="mi-body">
+            <span class="mi-label">МИР VEXMORA</span>
+            <span class="mi-note">Легенды, земли, боссы</span>
+          </span>
+        </button>
+      </div>
+
+      <button class="menu-item is-quiet" id="btn-menu-exit" type="button" data-menu="exit">
+        <span class="mi-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M14.5 5.5H8.2A2.2 2.2 0 0 0 6 7.7v8.6a2.2 2.2 0 0 0 2.2 2.2h6.3" /><path d="M13 12h7M17.4 8.6 20.8 12l-3.4 3.4" /></svg>
+        </span>
+        <span class="mi-body">
+          <span class="mi-label">ВЫХОД</span>
+          <span class="mi-note">Закрыть VEXMORA</span>
+        </span>
+      </button>
+    </nav>
+
+    <!-- ── Нижняя полоса: профиль игрока и вехи ─────────────────────── -->
+    <footer class="menu-footer">
+      <div class="menu-profile" id="menu-profile">
+        <div class="mp-avatar" id="menu-avatar">⚔</div>
+        <div class="mp-text">
+          <div class="mp-name" id="menu-profile-name">БЕЗЫМЯННЫЙ СТРАННИК</div>
+          <div class="mp-sub" id="menu-profile-sub">Ур. 1 · Нет сохранения</div>
+        </div>
+      </div>
+      <div class="menu-badges" id="menu-badges">
+        <span class="mbadge" title="Уровень героя"><b id="menu-badge-level">1</b> ур.</span>
+        <span class="mbadge" title="Боссы повержены"><b id="menu-badge-bosses">0</b> боссов</span>
+        <span class="mbadge" title="Открыто земель"><b id="menu-badge-lands">0</b> земель</span>
+      </div>
+      <button class="menu-chip-btn" id="btn-show-update" type="button">📣 Что нового</button>
+    </footer>
+
+    <!-- ── Подпись версии ───────────────────────────────────────────── -->
+    <div class="menu-version" id="menu-version">v3.9.0</div>
+
+    <!-- Статус инициализации 3D-сцены: показывается, пока мир строится -->
+    <div class="menu-scene-status" id="menu-scene-status">
+      <span class="mss-spinner" aria-hidden="true"></span>
+      <span id="menu-scene-status-text">Сборка мира…</span>
+    </div>
+
+    <!-- ── Экраны разделов меню (поверх сцены, под модалками) ───────── -->
+    <section class="menu-screen hidden" id="menu-screen-character" data-screen="character">
+      <header class="ms-head">
+        <button class="ms-back" type="button" data-menu-back>‹ Назад</button>
+        <div class="ms-titles">
+          <h2>ПЕРСОНАЖ</h2>
+          <p>Внешность, экипировка и оружие героя</p>
+        </div>
+      </header>
+      <div class="ms-body">
+        <div class="ms-col ms-look">
+          <div class="ms-section-title">Внешность</div>
+          <div class="ms-row ms-row-wrap" id="look-hair"></div>
+          <div class="ms-row ms-row-wrap" id="look-beard"></div>
+          <div class="ms-note" id="look-note">Изменения сохраняются в текущем профиле.</div>
+        </div>
+        <div class="ms-col ms-gear">
+          <div class="ms-section-title">Экипировка</div>
+          <div class="ms-gear-list" id="gear-list"></div>
+        </div>
+      </div>
+      <footer class="ms-foot">
+        <button class="ms-action hidden" id="btn-character-play" type="button">▶ Войти в мир</button>
+      </footer>
+    </section>
+
+    <section class="menu-screen hidden" id="menu-screen-inventory" data-screen="inventory">
+      <header class="ms-head">
+        <button class="ms-back" type="button" data-menu-back>‹ Назад</button>
+        <div class="ms-titles">
+          <h2>ИНВЕНТАРЬ</h2>
+          <p id="inv-summary">Арсенал и снаряжение</p>
+        </div>
+      </header>
+      <div class="ms-body ms-body-single">
+        <div class="ms-col">
+          <div class="ms-section-title">Оружие в руках</div>
+          <div class="ms-weapon" id="inv-weapon"></div>
+          <div class="ms-section-title">Быстрый доступ</div>
+          <div class="ms-chips" id="inv-chips"></div>
+        </div>
+      </div>
+      <footer class="ms-foot">
+        <button class="ms-action" type="button" data-open-game-tab="inventory">Открыть полный арсенал</button>
+      </footer>
+    </section>
+
+    <section class="menu-screen hidden" id="menu-screen-settings" data-screen="settings">
+      <header class="ms-head">
+        <button class="ms-back" type="button" data-menu-back>‹ Назад</button>
+        <div class="ms-titles">
+          <h2>НАСТРОЙКИ</h2>
+          <p>Графика, звук и управление</p>
+        </div>
+      </header>
+      <div class="ms-body ms-body-single">
+        <div class="ms-col" id="settings-slot"></div>
+      </div>
+      <footer class="ms-foot">
+        <button class="ms-action" type="button" data-menu-back>Готово</button>
+      </footer>
+    </section>
+
+    <section class="menu-screen hidden" id="menu-screen-world" data-screen="world">
+      <header class="ms-head">
+        <button class="ms-back" type="button" data-menu-back>‹ Назад</button>
+        <div class="ms-titles">
+          <h2>МИР VEXMORA</h2>
+          <p>Земли, легенды и враги</p>
+        </div>
+      </header>
+      <div class="ms-body ms-body-single">
+        <div class="ms-col" id="world-slot"></div>
+      </div>
+      <footer class="ms-foot">
+        <button class="ms-action" type="button" id="btn-world-play">▶ Отправиться в мир</button>
+      </footer>
+    </section>
+
+    <!-- Подтверждение выхода -->
+    <div class="menu-confirm hidden" id="menu-confirm">
+      <div class="mc-card">
+        <div class="mc-title">ВЫЙТИ ИЗ VEXMORA?</div>
+        <p class="mc-text" id="menu-confirm-text">Прогресс сохранён и не потеряется.</p>
+        <div class="mc-actions">
+          <button class="mc-btn" type="button" data-confirm="cancel">Остаться</button>
+          <button class="mc-btn is-danger" type="button" data-confirm="exit">Выйти</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ИГРОВОЙ HUD -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="hud-bars-card">
+        <div class="hero-header">
+          <span id="hud-level" class="lvl-pill">Ур. 1</span>
+          <span id="hud-biome" class="biome-pill">Зелёный Лес</span>
+          <span id="hud-fps" class="fps-pill hidden">60 FPS</span>
+        </div>
+
+        <div class="bar-row">
+          <span class="bar-icon">❤️</span>
+          <div class="bar-track"><div id="bar-hp" class="bar-fill hp"></div><span id="txt-hp" class="bar-text">130/130</span></div>
+        </div>
+        <div class="bar-row">
+          <span class="bar-icon">⚡</span>
+          <div class="bar-track"><div id="bar-stamina" class="bar-fill stamina"></div></div>
+          <span class="bar-icon">🍖</span>
+          <div class="bar-track small"><div id="bar-hunger" class="bar-fill hunger"></div></div>
+        </div>
+        <div class="bar-row xp-row">
+          <div class="bar-track thin"><div id="bar-xp" class="bar-fill xp"></div></div>
+        </div>
+
+        <div class="currency-row">
+          <span class="stat-chip"><img src="assets/sprites/items/coin.png" class="px-icon" alt="" /><b id="hud-coins">95</b></span>
+          <span class="stat-chip"><img src="assets/sprites/items/ammo.png" class="px-icon" alt="" /><b id="hud-ammo">54/120</b></span>
+          <span class="stat-chip"><img src="assets/sprites/items/key.png" class="px-icon" alt="" /><b id="hud-keys">1</b></span>
+          <span class="stat-chip" title="Спасено выживших">🆘 <b id="hud-rescued">0/10</b></span>
+          <button id="hud-weapon-switch" class="weapon-switch-chip" title="Сменить оружие (Q)">
+            <img id="hud-weapon-img" src="assets/sprites/weapons/sword.png" class="px-icon-w" alt="" />
+            <span id="hud-weapon-name">Пистолет</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Трекер активного квеста и полоска босса -->
+      <div class="hud-center-info">
+        <div id="quest-tracker" class="quest-tracker" title="Открыть журнал квестов">
+          <div id="quest-tracker-title" class="qt-title">📜 Квест</div>
+          <div id="quest-tracker-goal" class="qt-goal">Загрузка...</div>
+        </div>
+
+        <div id="boss-banner" class="boss-banner hidden">
+          <div id="boss-banner-name" class="boss-name">Босс</div>
+          <div class="boss-bar-track"><div id="boss-bar-fill" class="boss-bar-fill"></div></div>
+        </div>
+      </div>
+
+      <!-- Мини-карта и быстрые вкладки -->
+      <div class="hud-right-top">
+        <div class="minimap-wrap" id="btn-open-map" title="Карта и перемещение">
+          <canvas id="minimap-canvas" width="94" height="94"></canvas>
+          <span id="hud-daytime" class="day-chip">☀️ День 1</span>
+        </div>
+
+        <div class="quick-menu-btns">
+          <button class="icon-btn" data-open-tab="inventory" title="Арсенал и Рюкзак">🎒<span id="badge-inv" class="dot-badge hidden"></span></button>
+          <button class="icon-btn" data-open-tab="hero" title="Характеристики и Навыки">⭐<span id="badge-hero" class="dot-badge hidden"></span></button>
+          <button class="icon-btn" data-open-tab="shop" title="Торговец и Крафт">🏪</button>
+          <button class="icon-btn" data-open-tab="base" title="Убежище: отсеки, инженер, гараж, модули">🏰<span id="badge-base" class="dot-badge hidden"></span></button>
+          <button class="icon-btn" data-open-tab="rescue" title="Спасение выживших и пленников">🆘<span id="badge-rescue" class="dot-badge hidden"></span></button>
+          <button class="icon-btn" data-open-tab="settings" title="Меню и Настройки">⚙️</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast-stack" class="toast-stack"></div>
+    <div id="combo-badge" class="combo-badge hidden">КОМБО ×3</div>
+
+    <!-- Контекстная кнопка взаимодействия (NPC, SHOP, Бункер, Машина, Костёр) -->
+    <button id="btn-interact" class="interact-btn hidden">💬 Взаимодействовать</button>
+
+    <!-- Резервный 2D-слой управления: скрыт в 3D-режиме, включается при отсутствии WebGL -->
+    <div class="controls-layer legacy-2d-layer">
+      <div id="joystick-zone" class="joystick-zone">
+        <div id="joystick-base" class="joystick-base">
+          <div id="joystick-knob" class="joystick-knob"></div>
+        </div>
+      </div>
+
+      <div class="combat-cluster">
+        <button id="btn-heal" class="ctrl-btn small heal" title="Аптечка">
+          <img src="assets/sprites/items/medkit.png" class="px-btn-img" alt="HP" />
+          <span id="hud-medkits" class="count-pill">3</span>
+        </button>
+        <button id="btn-reload" class="ctrl-btn small reload" title="Смена оружия">
+          <span>🔄</span><small id="hud-mag">12</small>
+        </button>
+        <button id="btn-grenade" class="ctrl-btn small grenade" title="Зелье">
+          <img src="assets/sprites/items/grenade.png" class="px-btn-img" alt="" />
+          <span id="hud-grenades" class="count-pill">2</span>
+        </button>
+        <button id="btn-skill-1" class="ctrl-btn skill s1" title="Навык 1"><span>⚔️</span><small id="cd-skill-1"></small></button>
+        <button id="btn-skill-2" class="ctrl-btn skill s2" title="Навык 2"><span>🌀</span><small id="cd-skill-2"></small></button>
+        <button id="btn-skill-3" class="ctrl-btn skill s3" title="Навык 3"><span>⚡</span><small id="cd-skill-3"></small></button>
+        <button id="btn-skill-4" class="ctrl-btn skill s4" title="Огненный Удар"><span>🔥</span><small id="cd-skill-4"></small></button>
+        <button id="btn-skill-5" class="ctrl-btn skill s5" title="Ледяной Взрыв"><span>❄️</span><small id="cd-skill-5"></small></button>
+        <button id="btn-skill-6" class="ctrl-btn skill s6" title="Теневой Телепорт"><span>🌑</span><small id="cd-skill-6"></small></button>
+        <button id="btn-dash" class="ctrl-btn medium dash" title="Рывок">💨<span>Рывок</span></button>
+        <button id="btn-jump" class="ctrl-btn medium jump" title="Прыжок">🦘<span>Прыжок</span></button>
+        <button id="btn-attack" class="ctrl-btn big attack" title="Атака">⚔<span>УДАР</span></button>
+      </div>
+    </div>
+
+    <!-- ── 3D-управление ────────────────────────────────────────────────
+         Раскладка — CSS Grid из ЧЕТЫРЁХ независимых областей экрана, а не
+         набор абсолютно позиционированных кнопок:
+             ┌──────────────┬──────────────┐
+             │ TOP-LEFT     │ TOP-RIGHT    │  характеристики, карта
+             ├──────────────┼──────────────┤
+             │ (обзор)      │ SIDE-RIGHT   │  рюкзак, журнал, настройки
+             ├──────────────┼──────────────┤
+             │ BOTTOM-LEFT  │ BOTTOM-RIGHT │  стик / бой и способности
+             └──────────────┴──────────────┘
+         Области не пересекаются геометрически: у каждой своя ячейка сетки,
+         поэтому кнопки физически не могут наложиться друг на друга ни на
+         одном разрешении. Отступы учитывают safe-area (вырез, навбар). -->
+    <div id="hud3d" class="hud3d hidden">
+      <!-- Область BOTTOM-LEFT: только стик, ничего больше не заходит сюда -->
+      <div class="hud3d-area hud3d-bl">
+        <div id="stick3d-zone" class="stick3d-zone">
+          <div id="stick3d" class="stick3d">
+            <div id="stick3d-knob" class="stick3d-knob"></div>
+          </div>
+          <div class="stick3d-hint">Движение</div>
+        </div>
+      </div>
+
+      <!-- Область BOTTOM-RIGHT: бой и способности. Здесь же кнопка
+           взаимодействия — она часть боевого блока, а не «поверх всего». -->
+      <div class="hud3d-area hud3d-br">
+      <div class="hud3d-right-bottom">
+        <!-- 9 способностей: компактная сетка 3×3 -->
+        <div class="skills3d" id="skills3d">
+          <button class="a3d-skill" data-skill3d="slash_wave" title="Ударная Волна">⚔️<small></small></button>
+          <button class="a3d-skill" data-skill3d="magic_nova" title="ЭМИ-Шторм">🌀<small></small></button>
+          <button class="a3d-skill" data-skill3d="adrenaline" title="Форсаж Выжившего">⚡<small></small></button>
+          <button class="a3d-skill" data-skill3d="fire_strike" title="Огненный Удар">🔥<small></small></button>
+          <button class="a3d-skill" data-skill3d="ice_blast" title="Ледяной Взрыв">❄️<small></small></button>
+          <button class="a3d-skill" data-skill3d="shadow_teleport" title="Теневой Телепорт">🌑<small></small></button>
+          <button class="a3d-skill" data-skill3d="energy_strike" title="Энергетический Удар">⚡<small></small></button>
+          <button class="a3d-skill" data-skill3d="ground_slam" title="Удар по Площади">💥<small></small></button>
+          <button class="a3d-skill" data-skill3d="time_warp" title="Замедление Времени">⏳<small></small></button>
+        </div>
+
+        <div class="fight3d">
+          <!-- Лечение, защита и дополнительные действия — компактная группа -->
+          <div class="utility3d">
+            <button id="btn3d-heal" class="a3d xs heal" title="Аптечка">❤️<span id="btn3d-heal-count" class="cnt3d">0</span></button>
+            <button id="btn3d-potion" class="a3d xs potion" title="Зелье">🧪<span id="btn3d-potion-count" class="cnt3d">0</span></button>
+            <button id="btn3d-block" class="a3d xs block" title="Блок">🛡</button>
+            <button id="btn3d-weapon" class="a3d xs weapon" title="Сменить оружие">🔄</button>
+            <button id="btn3d-interact" class="a3d xs interact" title="Взаимодействие">✋<span id="btn3d-interact-label"></span></button>
+          </div>
+
+          <!-- Боевые кнопки: рывок, прыжок, тяжёлый удар и основная атака -->
+          <div class="combat3d">
+            <button id="btn3d-dodge" class="a3d sm dodge" title="Рывок">💨</button>
+            <button id="btn3d-jump" class="a3d sm jump" title="Прыжок">⤴</button>
+            <button id="btn3d-heavy" class="a3d med heavy" title="Тяжёлая атака">💥<span>Тяж.</span></button>
+            <button id="btn3d-attack" class="a3d atk attack3d" title="Атака">⚔<span>Удар</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div id="combo-badge3d" class="combo-badge hidden">🔥 КОМБО ×3</div>
+      <button id="btn3d-interact-main" class="a3d-interact-banner hidden" type="button">
+        <span class="aib-icon" id="btn3d-interact-icon">✋</span>
+        <span class="aib-text" id="btn3d-interact-text">Взаимодействовать</span>
+      </button>
+      </div>
+
+      <!-- Область TOP-RIGHT: мини-карта и метрики, затем колонка разделов -->
+      <div class="hud3d-area hud3d-tr">
+        <div class="minimap3d-wrap" id="btn3d-open-map">
+          <canvas id="minimap3d" width="108" height="108"></canvas>
+          <span id="hud3d-day" class="mm3d-day">☀️ День 1</span>
+        </div>
+        <div class="mm3d-meta">
+          <span id="hud3d-fps">60 FPS</span>
+          <span id="hud3d-quality">Высокое</span>
+        </div>
+
+        <!-- Разделы: часть правой области, а не отдельный слой «поверх всех».
+             Порядок в потоке задаёт позицию, а не top/right в пикселях. -->
+        <nav class="hud3d-menu" aria-label="Разделы игры">
+          <button class="icon-btn3d" data-open-tab="inventory" title="Арсенал">🎒</button>
+          <button class="icon-btn3d" data-open-tab="hero" title="Герой">⭐</button>
+          <button class="icon-btn3d" data-open-tab="quests" title="Задания">📜</button>
+          <button class="icon-btn3d" data-open-tab="map" title="Карта">🗺️</button>
+          <button class="icon-btn3d" data-open-tab="settings" title="Настройки">⚙️</button>
+        </nav>
+      </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛЬНОЕ МЕНЮ VEXMORA (Арсенал, Герой, Магазин, База, Крафт, Квесты и Боссы, Спасение, Карта, Награды, Настройки) -->
+  <section id="modal-panel" class="modal-backdrop hidden">
+    <div class="modal-window">
+      <header class="modal-tabs">
+        <button class="tab-btn active" data-tab="inventory">🎒 Арсенал</button>
+        <button class="tab-btn" data-tab="hero">⭐ Герой</button>
+        <button class="tab-btn" data-tab="shop">🏪 Магазин</button>
+        <button class="tab-btn" data-tab="base">🏰 База</button>
+        <button class="tab-btn" data-tab="craft">🛠️ Крафт</button>
+        <button class="tab-btn" data-tab="quests">📜 Квесты и Боссы</button>
+        <button class="tab-btn" data-tab="rescue">🆘 Спасение</button>
+        <button class="tab-btn" data-tab="factions">🏳️ Фракции</button>
+        <button class="tab-btn" data-tab="map">🗺️ Карта</button>
+        <button class="tab-btn" data-tab="achievements">🏅 Награды</button>
+        <button class="tab-btn" data-tab="settings">⚙️</button>
+        <button id="btn-close-modal" class="close-btn" aria-label="Закрыть">✕</button>
+      </header>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </section>
+
+  <!-- ДИАЛОГ С NPC -->
+  <section id="dialog-modal" class="modal-backdrop hidden">
+    <div class="dialog-box">
+      <h3 id="dialog-npc-name">NPC</h3>
+      <p id="dialog-npc-text">Приветствую!</p>
+      <div id="dialog-actions" class="dialog-actions"></div>
+    </div>
+  </section>
+
+  <!-- ОБЪЯВЛЕНИЕ: VEXMORA — БОЛЬШОЕ ОБНОВЛЕНИЕ ИГРЫ -->
+  <section id="update-modal" class="modal-backdrop hidden">
+    <div class="dialog-box update-box">
+      <div class="title-badge">3D-ОБНОВЛЕНИЕ УСТАНОВЛЕНО</div>
+      <h3 id="update-title">VEXMORA — БОЛЬШОЕ ОБНОВЛЕНИЕ ИГРЫ</h3>
+      <p id="update-lead"></p>
+      <div id="update-sections" class="update-sections"></div>
+      <div class="dialog-actions">
+        <button id="btn-close-update" class="primary-btn accent">⚔️ Понятно — в бой!</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ЭКРАН ВОЗРОЖДЕНИЯ -->
+  <section id="death-modal" class="modal-backdrop hidden">
+    <div class="dialog-box death-box">
+      <h3>💀 Вы тяжело ранены</h3>
+      <p>Союзники эвакуируют вас в Убежище или к ближайшему лагерю со всем снаряжением, оружием, модификациями и ключами.</p>
+      <button id="btn-respawn" class="primary-btn accent">🔥 Возродиться у костра</button>
+    </div>
+  </section>
+
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
