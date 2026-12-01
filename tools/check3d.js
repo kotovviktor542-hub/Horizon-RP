@@ -1108,6 +1108,16 @@ ok('Очистка сцены без ошибок', true);
     ok('Пост-обработка: «Ультра» светится сильнее «Высокого»',
       fx.bloom.strength > 0.5 && fx.bloom.threshold < 0.8,
       `strength ${fx.bloom.strength}, threshold ${fx.bloom.threshold}`);
+    // Драйвер без EXT_color_buffer_half_float (дешёвые Adreno/Mali): композитор
+    // обязан остаться рабочим на байтовом буфере, иначе на таком телефоне
+    // кадр чёрный — это выглядит как «игра не запустилась».
+    const stubByte = { ...stubGL, extensions: { has: () => false }, parameters: { antialias: false } };
+    const fxByte = new PostFX(stubByte, new THREE2.Scene(), new THREE2.PerspectiveCamera());
+    const onByte = fxByte.applyQuality('high', { width: 412, height: 915 });
+    ok('Пост-обработка: без HalfFloat работает на байтовом буфере',
+      onByte && fxByte.composer?.renderTarget1?.texture?.type === THREE2.UnsignedByteType,
+      `тип ${fxByte.composer?.renderTarget1?.texture?.type} (1009 = байтовый)`);
+
     // Возврат на низкий пресет освобождает буферы
     fx.applyQuality('low', { width: 412, height: 915 });
     ok('Пост-обработка: возврат на «Низкое» освобождает буферы',

@@ -51,11 +51,34 @@ export class PostFX {
   /** Можно ли вообще включить композитор на этом рендерере. */
   static supported(renderer) {
     try {
-      return !!(renderer && renderer.capabilities &&
+      if (!(renderer && renderer.capabilities &&
         renderer.capabilities.isWebGL2 !== false &&
-        typeof renderer.getRenderTarget === 'function');
+        typeof renderer.getRenderTarget === 'function')) return false;
+      // HalfFloat здесь НЕ обязателен: если драйвер его не умеет, буфер
+      // создаётся байтовым (см. applyQuality). Отсекать композитор целиком
+      // из-за этого нельзя — свечение нужно и на таких телефонах.
+      return true;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * Поддерживает ли драйвер рендер в цель с плавающей точкой.
+   * Если нет — композитор не создаётся, игра рисуется прямым путём.
+   */
+  static supportsHalfFloat(renderer) {
+    try {
+      const ext = renderer.extensions;
+      if (ext && typeof ext.has === 'function') {
+        return !!(ext.has('EXT_color_buffer_half_float') ||
+          ext.has('EXT_color_buffer_float') ||
+          ext.has('WEBGL_color_buffer_float'));
+      }
+      // Расширений не видно (старый three / заглушка) — считаем, что можно.
+      return true;
+    } catch {
+      return true;
     }
   }
 
@@ -86,10 +109,15 @@ export class PostFX {
         // просили у контекста. Проверяем бюджет: 2 буфера × 4 сэмпла на
         // пиксель — для телефона это норма, но 8 сэмплов уже нет.
         const samples = Math.min(4, Math.max(1, Number(this.renderer?.parameters?.antialias ? 4 : 1)));
+        // Тип цели: HalfFloat точнее (bloom не «выцветает» в светлых участках),
+        // но если драйвер его не умеет — берём обычный байтовый буфер и
+        // приглушаем свечение, чтобы не мылить ради свечения.
+        const halfFloat = PostFX.supportsHalfFloat(this.renderer);
+        if (!halfFloat) this._byteFallback = true;
         const rt = new THREE.WebGLRenderTarget(
           Math.max(1, Math.floor(w * this._density)),
           Math.max(1, Math.floor(h * this._density)),
-          { type: THREE.HalfFloatType, samples }
+          { type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType, samples }
         );
         rt.texture.name = 'vexmora.postfx.scene';
         const composer = new EffectComposer(this.renderer, rt);
