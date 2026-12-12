@@ -1304,6 +1304,21 @@ body.mode2d .hud3d { display: none !important; }
 .a3d-skill.cooling small { color: #fbbf24; }
 .a3d-skill.active { transform: scale(0.92); }
 
+/* Плавные состояния скиллов: откат, разблокировка и нажатие переключаются
+   мгновенно — на экране это выглядит как «мигание». Переход занимает
+   доли секунды и не мешает отзывчивости (нажатие по-прежнему сразу). */
+.a3d-skill {
+  transition: opacity 0.18s ease, transform 0.09s ease, box-shadow 0.18s ease;
+}
+.a3d-skill:not(.locked):not(.cooling) {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+/* Готовый к применению скилл мягко подсвечен — видно боковым зрением,
+   без постоянного мигания, которое раздражает через минуту игры. */
+.a3d-skill.ready {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(120, 190, 255, 0.28);
+}
+
 /* ── Боевой блок: утилиты и основное действие ── */
 .fight3d {
   display: flex;
@@ -1520,6 +1535,11 @@ body.mode2d .hud3d { display: none !important; }
   opacity: var(--hud-opacity);
 }
 .icon-btn3d:active { transform: scale(0.94); }
+/* Кнопки разделов: подсветка при наведении недоступна на телефоне, зато
+   переход после нажатия читается — кнопка не «щёлкает», а гаснет. */
+.icon-btn3d {
+  transition: transform 0.09s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
 
 /* ══ АДАПТАЦИЯ ═══════════════════════════════════════════════════════════
    Раньше здесь была цепочка из семи @media-блоков, где каждый заново

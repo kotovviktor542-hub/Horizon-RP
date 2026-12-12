@@ -955,6 +955,11 @@ export class Game3D {
       if (ibllOn) this.sky.updateEnvironment(this.renderer, this.scene);
     }
     this.effects.weather.setWeather(weather, 1);
+    // Вода должна знать про дождь: без этого над водой идёт ливень, а
+    // поверхность остаётся стеклянной. Рябь от капель — в шейдере воды.
+    if (this.terrain?.setRain) {
+      this.terrain.setRain(weather === 'rain' ? 0.6 : weather === 'storm' ? 1 : 0);
+    }
 
     // ── Камера ──────────────────────────────────────────────────────────
     // Работает Camera Manager: первое или третье лицо, оба с полной логикой.
@@ -1182,6 +1187,9 @@ export class Game3D {
         const locked = !st || st.level <= 0;
         btn.classList.toggle('locked', locked);
         btn.classList.toggle('cooling', !locked && cd > 0);
+        // Готовый навык помечается отдельным классом: подсветка «доступен»
+        // видна боковым зрением, без мигания и без лишнего текста.
+        btn.classList.toggle('ready', !locked && cd <= 0);
         const label = btn.querySelector('small');
         if (label) label.textContent = locked ? '🔒' : cd > 0 ? Math.ceil(cd) : '';
       }

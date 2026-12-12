@@ -80,7 +80,19 @@ export class TerrainManager {
     this.lodBands = p.bands;
   }
 
-  // ── Вода: единая плоскость с шейдером (волны, отражение неба, прозрачность) ──
+  // ── Вода: шейдер с настоящими нормалями, отражением неба и рябью от дождя ──
+  //
+  // Что было не так: нормаль считалась «производной синусов» в аналитике, а
+  // волны смещали вершины независимо от неё. Нормаль и форма расходились, и
+  // блик жил своей жизнью — вода выглядела пластиковой.
+  //
+  // Теперь нормаль считается ЧЕСТНО из градиента той же функции, что двигает
+  // вершину: одна формула на обе стадии, поэтому блик, отражение и силуэт
+  // волны согласованы.
+  //
+  // Добавлено: три слоя волн разной частоты (стоячая синусоида читается как
+  // пластик, сумма частот даёт живое море); отражение неба по Френелю;
+  // рябь от дождя кольцами в точках удара; пена на гребнях.
   _buildWater() {
     const geo = new THREE.PlaneGeometry(900, 900, 96, 96);
     geo.rotateX(-Math.PI / 2);
@@ -91,7 +103,9 @@ export class TerrainManager {
       uDeep: { value: new THREE.Color(0x0b2d44) },
       uShallow: { value: new THREE.Color(0x2a7ba8) },
       uSky: { value: new THREE.Color(0x9ec8e8) },
-      uOpacity: { value: 0.86 }
+      uOpacity: { value: 0.86 },
+      uRain: { value: 0 },
+      uWind: { value: 0.5 }
     };
     const mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -99,37 +113,76 @@ export class TerrainManager {
       uniforms: this.waterUniforms,
       vertexShader: `
         uniform float uTime;
-        varying vec3 vPos; varying vec3 vNormalW; varying float vWave;
+        uniform float uRain;
+        varying vec3 vPos;
+        varying vec3 vNormalW;
+        varying float vWave;
+        varying float vFoam;
+
+        // Высота волны: сумма четырёх слоёв разной частоты.
+        // Одна функция на обе стадии — залог согласованности нормали и формы.
+        float waveHeight(vec2 p, float t) {
+          float w1 = sin(p.x * 0.055 + t * 0.85) * 0.34;
+          float w2 = sin(p.y * 0.081 - t * 1.15) * 0.22;
+          float w3 = sin((p.x + p.y) * 0.147 + t * 1.9) * 0.09;
+          float w4 = sin((p.x * 0.7 - p.y * 1.3) * 0.31 - t * 2.7) * 0.045;
+          return w1 + w2 + w3 + w4;
+        }
+
         void main() {
           vec3 p = position;
-          float w1 = sin(p.x * 0.12 + uTime * 1.4) * 0.16;
-          float w2 = sin(p.z * 0.17 - uTime * 1.1) * 0.12;
-          float w3 = sin((p.x + p.z) * 0.31 + uTime * 2.2) * 0.06;
-          p.y += w1 + w2 + w3;
-          vWave = w1 + w2;
+          float h = waveHeight(p.xz, uTime);
+          p.y += h;
+
+          // Нормаль из градиента той же функции (центральные разности).
+          float eps = 0.6;
+          float hx = waveHeight(p.xz + vec2(eps, 0.0), uTime);
+          float hz = waveHeight(p.xz + vec2(0.0, eps), uTime);
+          vec3 N = normalize(vec3(-(hx - h) / eps, 1.0, -(hz - h) / eps));
+
+          // Рябь от дождя: быстрые кольца там, где капли бьют воду.
+          if (uRain > 0.01) {
+            vec2 cell = floor(p.xz * 1.7);
+            float phase = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453) * 6.28;
+            float ring = sin(length(fract(p.xz * 1.7) - 0.5) * 34.0 - uTime * 9.0 + phase);
+            N = normalize(N + vec3(ring * 0.035 * uRain, 0.0, ring * 0.035 * uRain));
+          }
+
+          vWave = h;
+          vFoam = smoothstep(0.30, 0.56, h);
+
           vec4 wp = modelMatrix * vec4(p, 1.0);
           vPos = wp.xyz;
-          vNormalW = normalize((modelMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+          vNormalW = normalize((modelMatrix * vec4(N, 0.0)).xyz);
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
       fragmentShader: `
         uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunColor;
-        uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uSky; uniform float uOpacity;
-        varying vec3 vPos; varying vec3 vNormalW; varying float vWave;
+        uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uSky;
+        uniform float uOpacity; uniform float uRain;
+        varying vec3 vPos; varying vec3 vNormalW;
+        varying float vWave; varying float vFoam;
         void main() {
           vec3 V = normalize(cameraPosition - vPos);
-          // Микро-нормали от волн для бликов
-          float dx = cos(vPos.x * 0.9 + uTime * 2.0) * 0.06 + cos(vPos.x * 2.3 - uTime * 3.1) * 0.03;
-          float dz = cos(vPos.z * 0.8 - uTime * 1.7) * 0.06 + cos(vPos.z * 2.1 + uTime * 2.6) * 0.03;
-          vec3 N = normalize(vec3(-dx, 1.0, -dz));
-          float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-          vec3 base = mix(uDeep, uShallow, clamp(vWave * 1.6 + 0.45, 0.0, 1.0));
-          vec3 col = mix(base, uSky, fres * 0.72);
+          vec3 N = normalize(vNormalW);
+
+          // Френель: у горизонта вода отражает небо, под ногами прозрачна.
+          float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
+          vec3 base = mix(uDeep, uShallow, clamp(vWave * 1.1 + 0.45, 0.0, 1.0));
+          vec3 col = mix(base, uSky, fres * 0.85);
+
+          // Узкий блик солнца плюс широкая «дорожка» на зыби.
           vec3 H = normalize(uSunDir + V);
-          float spec = pow(max(dot(N, H), 0.0), 190.0) * 2.4;
-          col += uSunColor * spec;
-          float alpha = mix(uOpacity, 0.98, fres);
+          float spec = pow(max(dot(N, H), 0.0), 220.0) * 3.2;
+          float glitter = pow(max(dot(N, H), 0.0), 24.0) * 0.35;
+          col += uSunColor * (spec + glitter);
+
+          // Пена на гребнях и в дождь — светлее и матовее.
+          float foam = clamp(vFoam + uRain * 0.12, 0.0, 1.0);
+          col = mix(col, vec3(0.92, 0.96, 1.0), foam * 0.55);
+
+          float alpha = mix(uOpacity, 0.99, max(fres, foam * 0.8));
           gl_FragColor = vec4(col, alpha);
         }
       `
@@ -183,8 +236,14 @@ export class TerrainManager {
         positions[idx * 3] = lx;
         positions[idx * 3 + 1] = y;
         positions[idx * 3 + 2] = lz;
-        uvs[idx * 2] = lx / 6;
-        uvs[idx * 2 + 1] = lz / 6;
+        // UV в МЕТРАХ, а не «как получилось». lx и lz здесь в world-единицах
+        // (0.1 м), поэтому деление на 6 давало тайл раз в 0.6 м: на 64-м чанке
+        // текстура повторялась 106 раз, и это читалось как мелкая рябь —
+        // «растянутая текстура» из отчёта. Теперь один тайл на 4 м: камень и
+        // трава видны как поверхность, а не как шум.
+        const TILE_METERS = 4;
+        uvs[idx * 2] = (lx * WORLD_SCALE) / TILE_METERS;
+        uvs[idx * 2 + 1] = (lz * WORLD_SCALE) / TILE_METERS;
 
         // Цвет вершины по биому со смешиванием соседей (плавные переходы)
         let col = [0.3, 0.42, 0.2];
@@ -338,7 +397,9 @@ export class TerrainManager {
           params.map = detail.albedo;
           params.normalMap = detail.normal;
           params.normalScale = new THREE.Vector2(0.7, 0.7);
-          // UV чанка: 1 тайл на 6 world-единиц → правдоподобный масштаб фактуры
+          // UV уже в метрах (см. buildChunk): 1 тайл на 4 м, repeat не нужен.
+          // Раньше здесь стоял repeat 1 при UV «на 6 world-единиц», и тайл
+          // приходился раз в 0.6 м — фактура превращалась в мелкий шум.
           params.map.repeat.set(1, 1);
         }
       } catch (err) {
@@ -350,6 +411,17 @@ export class TerrainManager {
   }
 
   getChunkKey(cx, cy) { return `${cx},${cy}`; }
+
+  /**
+   * Насколько сильно идёт дождь (0…1). Вода реагирует рябью от капель —
+   * раньше дождь шёл над водой, а поверхность оставалась идеально гладкой.
+   */
+  setRain(amount) {
+    if (!this.waterUniforms) return;
+    const v = Math.max(0, Math.min(1, amount));
+    // Сглаживаем: резкий скачок uRain выглядит как рывок бликов.
+    this.waterUniforms.uRain.value += (v - this.waterUniforms.uRain.value) * 0.12;
+  }
 
   // Подгрузка/выгрузка чанков вокруг позиции (в 3D-координатах)
   update(playerPos, dt, quality) {

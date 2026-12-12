@@ -1125,6 +1125,65 @@ ok('Очистка сцены без ошибок', true);
       'кадровые буферы HalfFloat освобождены, компрессия яркости возвращена');
   }
 
+  // 6д0. Разнообразие растительности: лес не должен быть копипастом.
+  {
+    const wb = (await import('node:fs')).readFileSync(`${ROOT}/www/js3d/world/worldbuilder.js`, 'utf8');
+    ok('Растительность: деревья строятся в нескольких вариантах',
+      /buildVariantBatches\(makeDeciduous, 512, simple, 3\)/.test(wb),
+      'было 1 шаблон на 512 деревьев — глаз находил пары одинаковых');
+    ok('Растительность: варианты различаются высотой ствола',
+      /const vh = \[1\.0, 1\.28, 0\.82\]/.test(wb),
+      'разброс высоты ±30%');
+    ok('Растительность: варианты различаются кроной',
+      /const vCrown = \[1\.0, 1\.18, 0\.86\]/.test(wb),
+      'размер и смещение комков кроны');
+    ok('Растительность: вариант выбирается по позиции (детерминизм)',
+      /rnd\(o\.x, 17\) \* 3/.test(wb),
+      'тот же seed — тот же лес, соседи почти всегда разные');
+  }
+
+  // 6д1. Масштаб текстуры земли: тайл должен быть в метрах, а не в
+  //      world-единицах. При делении на 6 фактура повторялась раз в 0.6 м —
+  //      это и читалось как «растянутая/шумная» текстура.
+  {
+    const terrainSrc = (await import('node:fs')).readFileSync(`${ROOT}/www/js3d/world/terrain.js`, 'utf8');
+    ok('Текстуры: UV земли считается в метрах',
+      /ux|uvs\[idx \* 2\] = \(lx \* WORLD_SCALE\)/.test(terrainSrc) || terrainSrc.includes('(lx * WORLD_SCALE)'),
+      'иначе тайл приходится на 0.6 м вместо метров');
+    const tileMatch = terrainSrc.match(/TILE_METERS = (\d+)/);
+    const tile = tileMatch ? Number(tileMatch[1]) : 0;
+    ok('Текстуры: масштаб тайла земли разумный', tile >= 2 && tile <= 8,
+      tile ? `1 тайл на ${tile} м` : 'масштаб не задан');
+  }
+
+  // 6д2. Анимации: переход между состояниями не должен дёргать ноги.
+  //      Фаза шага раньше считалась от stateTime, который обнуляется при
+  //      каждой смене состояния: на run → walk нога перескакивала на 0.14 рад
+  //      за кадр (видно как рывок). Теперь фаза интегрируется непрерывно.
+  {
+    const Hero = (await import(`${ROOT}/www/js3d/actors/hero.js`)).Hero3D;
+    const transitions = [['walk→run', 2, 6], ['run→walk', 6, 2], ['walk→idle', 2, 0]];
+    for (const [name, before, after] of transitions) {
+      const hero = new Hero(new THREE.Scene());
+      for (let i = 0; i < 40; i++) {
+        hero.update(1 / 60, { position: { x: 0, y: 0, z: 0 }, facing: 0, speed: before, maxSpeed: 6 });
+      }
+      const a0 = hero.parts.legR.hip.rotation.x;
+      hero.update(1 / 60, { position: { x: 0, y: 0, z: 0 }, facing: 0, speed: after, maxSpeed: 6 });
+      const jump = Math.abs(hero.parts.legR.hip.rotation.x - a0);
+      ok(`Анимация: переход ${name} без рывка`, jump < 0.07,
+        `скачок ${jump.toFixed(4)} рад за кадр (было 0.10–0.14)`);
+    }
+    // Фаза шага не обнуляется при смене состояния
+    const hero = new Hero(new THREE.Scene());
+    for (let i = 0; i < 20; i++) hero.update(1 / 60, { position: { x: 0, y: 0, z: 0 }, facing: 0, speed: 2, maxSpeed: 6 });
+    const phaseWalk = hero.walkPhase;
+    hero.update(1 / 60, { position: { x: 0, y: 0, z: 0 }, facing: 0, speed: 6, maxSpeed: 6 });
+    ok('Анимация: фаза шага непрерывна при смене состояния',
+      hero.walkPhase > phaseWalk,
+      `фаза ${phaseWalk.toFixed(2)} → ${hero.walkPhase.toFixed(2)} рад, а не сброс в 0`);
+  }
+
   // 6г. Светило и солнечные лучи: их не было вовсе
   {
     const sky2 = new SkySystem(new THREE.Scene());

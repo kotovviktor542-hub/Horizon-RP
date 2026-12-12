@@ -220,11 +220,17 @@ export class WorldBuilder {
     const rockMat = createMaterial('rock', { repeat: 1, quality: q === 'low' ? 'low' : 'medium' });
 
     // Геометрия-«эталон» для каждого вида: строим один раз, потом инстансим
-    const makeDeciduous = (detail) => {
+    // variant 0..2 — три разных силуэта дерева. Различия не косметические:
+    // высота ствола ±30%, наклон, число скелетных ветвей, размер кроны.
+    const makeDeciduous = (detail, variant = 0) => {
       const geos = [];
-      const trunkH = 3.4, trunkR = 0.2;
+      const vh = [1.0, 1.28, 0.82][variant % 3];      // высота ствола
+      const vTilt = [0.0, 0.035, -0.05][variant % 3];  // наклон ствола
+      const vCrown = [1.0, 1.18, 0.86][variant % 3];   // размер кроны
+      const trunkH = 3.4 * vh, trunkR = 0.2;
       const trunk = new THREE.CylinderGeometry(trunkR * 0.7, trunkR, trunkH, detail ? 9 : 6, 1);
       trunk.translate(0, trunkH / 2, 0);
+      if (vTilt) trunk.rotateZ(vTilt);
       geos.push({ geo: trunk, mat: barkMat });
       // Корни-лапы у основания: дерево «стоит» в земле, а не вставлено в неё.
       if (detail) {
@@ -239,7 +245,7 @@ export class WorldBuilder {
         }
       }
       // Ветви: два уровня — скелетные и тонкие обрастающие.
-      const branchCount = detail ? 4 : 3;
+      const branchCount = (detail ? 4 : 3) + (variant === 1 ? 1 : variant === 2 ? -1 : 0);
       for (let i = 0; i < branchCount; i++) {
         const a = (i / branchCount) * TAU + 0.4;
         const br = new THREE.CylinderGeometry(0.05, 0.08, 1.5, 5);
@@ -261,7 +267,7 @@ export class WorldBuilder {
       const layers = detail ? 6 : 2;
       for (let i = 0; i < layers; i++) {
         const t = i / Math.max(1, layers - 1);
-        const r = (1.55 - t * 0.62) * (0.82 + rnd(i, 13) * 0.36);
+        const r = (1.55 - t * 0.62) * (0.82 + rnd(i, 13) * 0.36) * vCrown;
         const blob = new THREE.IcosahedronGeometry(r, detail ? 1 : 0);
         const pos = blob.attributes.position;
         for (let k = 0; k < pos.count; k++) {
@@ -270,17 +276,20 @@ export class WorldBuilder {
           pos.setXYZ(k, px * n, py * n * 0.82, pz * n);
         }
         blob.computeVertexNormals();
-        const ang = i * 2.1;
-        const off = detail ? 0.42 : 0;
+        // Смещение комков по кругу с шагом варианта: у разных вариантов
+        // крона «закручена» по-разному, поэтому силуэт не повторяется.
+        const ang = i * 2.1 + variant * 1.7;
+        const off = detail ? 0.42 + variant * 0.12 : 0;
         blob.translate(Math.cos(ang) * off, trunkH + 0.55 + t * 1.35, Math.sin(ang) * off);
         geos.push({ geo: blob, mat: leafMat });
       }
       return geos;
     };
 
-    const makePine = (detail) => {
+    const makePine = (detail, variant = 0) => {
       const geos = [];
-      const trunk = new THREE.CylinderGeometry(0.14, 0.2, 3.0, detail ? 8 : 5);
+      const pv = [1.0, 1.22, 0.88][variant % 3];
+      const trunk = new THREE.CylinderGeometry(0.14, 0.2, 3.0 * pv, detail ? 8 : 5);
       trunk.translate(0, 1.5, 0);
       geos.push({ geo: trunk, mat: barkMat });
       if (detail) {
@@ -435,6 +444,28 @@ export class WorldBuilder {
       return mergeParts(partsFactory(useDetail));
     };
 
+    /**
+     * Несколько ВАРИАНТОВ шаблона вместо одного.
+     *
+     * Было: 512 деревьев — копии одной и той же геометрии, отличались только
+     * поворотом и масштабом. В лесу это читается сразу: глаз находит пары
+     * одинаковых деревьев и перестаёт верить картинке.
+     *
+     * Стало: 3 варианта, у которых разная высота ствола, наклон, число и угол
+     * ветвей, размер и смещение кроны. Вариант выбирается по позиции объекта,
+     * поэтому соседние деревья почти всегда разные, а мир остаётся
+     * детерминированным (тот же seed — тот же лес).
+     */
+    const buildVariantBatches = (partsFactory, count, forceSimple = false, variants = 3) => {
+      const useDetail = !forceSimple && (this.quality === 'ultra' || this.quality === 'high');
+      const out = [];
+      for (let v = 0; v < variants; v++) {
+        try { out.push(mergeParts(partsFactory(useDetail, v))); }
+        catch { out.push(null); }
+      }
+      return out;
+    };
+
     // ── LOD для растительности ───────────────────────────────────────────
     // Раньше каждый батч рисовался одной и той же геометрией на любой
     // дистанции: дерево в 180 метрах — это 6–8 кругов кроны по 8 сегментов.
@@ -448,15 +479,17 @@ export class WorldBuilder {
 
     // Низкое качество — упрощённые кроны и меньше ветвей (без потери силуэта)
     const simple = q === 'low';
-    const treeBatches = buildBatches(makeDeciduous, 512, simple);
-    const pineBatches = buildBatches(makePine, 128, simple);
+    // Три варианта силуэта вместо одного шаблона на все 512 деревьев —
+    // иначе лес читается как копипаст (см. buildVariantBatches).
+    const treeBatches = buildVariantBatches(makeDeciduous, 512, simple, 3);
+    const pineBatches = buildVariantBatches(makePine, 128, simple, 3);
     const bushBatches = buildBatches(makeBush, 532, simple);
     const rockBatches = buildBatches(makeRock, 335, simple);
     // Упрощённые двойники — только там, где детальная версия действительно
     // детальная (на низком качестве упрощать уже нечего).
     const lodOn = q === 'high' || q === 'ultra';
-    const treeLod = lodOn ? buildLodBatches(makeDeciduous) : null;
-    const pineLod = lodOn ? buildLodBatches(makePine) : null;
+    const treeLod = lodOn ? [0, 1, 2].map((v) => buildLodBatches((d) => makeDeciduous(d, v))) : null;
+    const pineLod = lodOn ? [0, 1, 2].map((v) => buildLodBatches((d) => makePine(d, v))) : null;
     const rockLod = lodOn ? buildLodBatches(makeRock) : null;
     // Мелочь есть только на средних и высоких настройках: на «Низком» кадр
     // важнее, а трава/цветы на маленьком экране почти не читаются.
@@ -493,8 +526,11 @@ export class WorldBuilder {
     const INSTANCE_CELL = this._instanceCell || 250;   // мировые единицы (10 см)
     const addInstanced = (batches, list, opts = {}) => {
       if (!list.length) return;
-      // Парный упрощённый набор: индекс батча совпадает индексом материала,
-      // поэтому при переключении LOD модель не меняет цвет и материал.
+      // batches может быть:
+      //   • массивом батчей (прежний путь — один шаблон на все инстансы);
+      //   • массивом НАБОРОВ вариантов [[...],[...],[...]] — тогда объект
+      //     попадает в набор по своей позиции, и лес перестаёт быть копией.
+      const variantSets = Array.isArray(batches[0]) ? batches.filter(Boolean) : null;
       const lodBatches = opts.lod || null;
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
@@ -508,6 +544,58 @@ export class WorldBuilder {
         const key = `${cx},${cz}`;
         if (!cells.has(key)) cells.set(key, []);
         cells.get(key).push(obj);
+      }
+      // Вариантный путь: каждый вариант получает СВОИ инстансы, выбранные по
+      // позиции объекта. Это дешевле, чем кажется: вызовов отрисовки станет
+      // втрое больше (3 варианта × батчи), но каждый рисует втрое меньше
+      // инстансов — итоговое число треугольников то же.
+      if (variantSets) {
+        for (let vi = 0; vi < variantSets.length; vi++) {
+          const set = variantSets[vi];
+          // Раскладываем объекты по вариантам, сохраняя разбивку по ячейкам.
+          const byVariant = new Map();
+          for (const [cellKey, items] of cells) {
+            const sel = items.filter((o) => (rnd(o.x, 17) * 3 | 0) === vi);
+            if (sel.length) byVariant.set(cellKey, sel);
+          }
+          for (let bi = 0; bi < set.length; bi++) {
+            const batch = set[bi];
+            if (!batch) continue;
+            for (const [, items] of byVariant) {
+              if (!items.length) continue;
+              const mesh = new THREE.InstancedMesh(batch.geometry, batch.material, items.length);
+              mesh.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+              mesh.castShadow = opts.castShadow !== false;
+              mesh.userData.baseCastShadow = mesh.castShadow;
+              mesh.receiveShadow = true;
+              mesh.frustumCulled = true;
+              for (let i = 0; i < items.length; i++) {
+                const obj = items[i];
+                const p3 = { x: obj.x * WORLD_SCALE, z: obj.y * WORLD_SCALE };
+                const y = this.terrain.heightAt3D(p3.x, p3.z);
+                const scale = (opts.scale || 1) * (0.82 + rnd(obj.x + obj.y, 5) * 0.42);
+                v.set(p3.x, y + (opts.yOffset || 0), p3.z);
+                q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd(obj.x, 9) * TAU);
+                s.set(scale * (opts.sx || 1), scale * (opts.sy || 1), scale * (opts.sz || 1));
+                m.compose(v, q, s);
+                mesh.setMatrixAt(i, m);
+              }
+              mesh.instanceMatrix.needsUpdate = true;
+              mesh.computeBoundingSphere?.();
+              mesh.userData.maxRenderDist = opts.maxRenderDist || 0;
+              mesh.userData.variant = vi;
+              this.group.add(mesh);
+              const lowGeo = lodBatches?.[vi]?.[bi]?.geometry || null;
+              if (lowGeo) {
+                mesh.userData.lodGeometry = lowGeo;
+                mesh.userData.lodHighGeometry = mesh.geometry;
+                mesh.userData.lodNear = opts.lodNear || 55;
+              }
+              this.instanced.push({ mesh, list: items, opts });
+            }
+          }
+        }
+        return;
       }
       for (let bi = 0; bi < batches.length; bi++) {
         const batch = batches[bi];

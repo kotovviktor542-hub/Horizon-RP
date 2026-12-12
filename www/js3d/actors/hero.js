@@ -895,9 +895,34 @@ export class Hero3D {
     const p = this.parts;
     const t = this.stateTime;
     const run = this.speedNorm;
-    const walkCycle = t * (6.5 + run * 5.5);
-    const swing = Math.sin(walkCycle) * (0.28 + run * 0.55);
-    const swingCos = Math.cos(walkCycle) * (0.28 + run * 0.55);
+
+    // ── Непрерывная фаза шага ────────────────────────────────────────────
+    // Раньше фаза считалась как stateTime × скорость, а stateTime сбрасывается
+    // в 0 при КАЖДОЙ смене состояния. Переход walk → run (и обратно), прыжок,
+    // удар — всё это обнуляло фазу, и ноги мгновенно перескакивали из
+    // «вперёд-назад» в «вместе»: тот самый рваный шаг.
+    //
+    // Теперь фаза интегрируется по dt и не зависит от смены состояния.
+    // Физически это и правильнее: угловая скорость шага — это функция
+    // скорости движения, а не «время в текущей анимации».
+    const strideSpeed = 6.5 + run * 5.5;
+    if (run > 0.03 || airborne) {
+      this.walkPhase = (this.walkPhase || 0) + dt * strideSpeed;
+    } else {
+      // Остановились. Здесь важно не «догнать круглую фазу», а привести НОГИ
+      // к стойке: при остановке на середине шага одна нога вынесена вперёд,
+      // и если просто гасить фазу, к ногам-вместе она придёт через полшага —
+      // это и был скачок 0.096 рад. Вместо этого гасим АМПЛИТУДУ: фаза стоит,
+      // а размах шага плавно уходит в ноль, и ноги сами опускаются в стойку.
+      this.walkAmp = damp(this.walkAmp ?? 1, 0, 7, dt);
+    }
+    // Амплитуда: при движении возвращается к 1, при остановке гасится выше.
+    if (run > 0.03) this.walkAmp = damp(this.walkAmp ?? 1, 1, 9, dt);
+    const walkCycle = this.walkPhase || 0;
+    const ampScale = this.walkAmp ?? 1;
+    const strideAmp = (0.28 + run * 0.55) * ampScale;
+    const swing = Math.sin(walkCycle) * strideAmp;
+    const swingCos = Math.cos(walkCycle) * strideAmp;
 
     // Базовые позы
     let hipY = 0, hipTilt = 0, torsoTilt = 0, headTilt = 0;
@@ -1051,7 +1076,15 @@ export class Hero3D {
     }
 
     // ── Применение позы с плавным сглаживанием (нет дёрганья) ──
-    const L = 16;
+    //
+    // L — скорость сглаживания. 16 при 60 fps проходило 23% пути за кадр:
+    // для непрерывного шага это нормально (цель меняется плавно), но в момент
+    // СМЕНЫ состояния цель прыгает сразу, и 23% от разницы читаются как рывок.
+    // Первые полсекунды после смены сглаживаем мягче (L=9), потом возвращаем
+    // жёсткость: так переход размазывается на несколько кадров, а обычная
+    // походка не становится вялой.
+    const sinceSwitch = this.stateTime;
+    const L = sinceSwitch < 0.35 ? 9 : 16;
     p.hips.position.y = damp(p.hips.position.y, 0.92 + hipY, L, dt);
     p.hips.rotation.z = damp(p.hips.rotation.z, hipTilt, L, dt);
     p.torso.rotation.x = damp(p.torso.rotation.x, torsoTilt, L, dt);

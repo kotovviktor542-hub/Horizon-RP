@@ -1,7 +1,7 @@
 {
   "name": "vexmora",
-  "version": "4.0.0",
-  "description": "VEXMORA — приключенческая 3D Open World для Android: мир 8×8 км, 256 секторов по 512 м, пять биомов, две камеры",
+  "version": "4.1.0",
+  "description": "VEXMORA — 3D Open World для Android: вода с настоящими нормалями, плавные анимации, разнообразная растительность",
   "type": "module",
   "scripts": {
     "start": "node tools/serve.js",
