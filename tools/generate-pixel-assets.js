@@ -1,5 +1,10 @@
-// Генератор детализированных пиксель-арт моделей и спрайт-листов с текстурами и контурами
-// Каждая модель сохраняется как отдельный прозрачный PNG в www/assets/sprites/
+// Генератор иконок HUD: оружие и предметы в www/assets/sprites/{weapons,items}.
+//
+// Раньше здесь рисовались ВСЕ пиксель-арт спрайты 2D-игры — тайлы, персонажи,
+// здания, техника, эффекты, боссы. Вдвоём с 2D-рендерером они удалены, и
+// генератор пишет только то, что показывает 3D-HUD: иконки оружия и предметов.
+//
+// Старые спрайты доступны в истории git до коммита «Удаление 2D-игры».
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -210,6 +215,11 @@ class PixelCanvas {
   }
 
   save(relPath) {
+    // 2D-рендера больше нет: иконки HUD — единственное, что осталось от
+    // спрайтового арта. Остальные пути (тайлы, персонажи, здания, техника,
+    // эффекты, боссы) больше не пишутся на диск, чтобы не возвращать в
+    // сборку мегабайты неиспользуемых PNG.
+    if (!/^(weapons|items)\//.test(relPath)) return;
     const full = path.resolve('www/assets/sprites', relPath);
     fs.mkdirSync(path.dirname(full), { recursive: true });
     const raw = Buffer.alloc(this.h * (1 + this.w * 4));
@@ -2217,4 +2227,4 @@ generateAbyssExpansion();
 generateFallenGodsExpansion();
 generateFallenAncientsExpansion();
 
-console.log('generate-pixel-assets: обновлены текстурированные PNG-спрайты VEXMORA (RISE OF THE ABYSS)!');
+console.log('generate-pixel-assets: обновлены иконки оружия и предметов (2D-спрайты удалены вместе с 2D-игрой)');

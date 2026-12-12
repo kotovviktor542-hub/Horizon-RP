@@ -50,8 +50,8 @@ jobs:
       - name: Generate app icons
         run: npm run icons
 
-      - name: Run 2D engine tests
-        run: npm run test:2d
+      - name: Run engine tests
+        run: npm run test:engine
 
       - name: Run 3D scene tests
         run: npm run test:3d
