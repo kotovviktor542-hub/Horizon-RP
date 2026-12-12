@@ -1214,5 +1214,41 @@ ok('Очистка сцены без ошибок', true);
     `найдено размытий: ${blur3d}`);
 }
 
+// 13. Мини-карта: перенесена из удалённого 2D-рендерера в отдельный модуль
+{
+  const Engine = (await import(`${ROOT}/www/js/engine.js`)).GameEngine;
+  const eng = new Engine({ enabled: false, play() {}, unlock() {} });
+  const mm = await import(`${ROOT}/www/js/minimap.js`);
+
+  ok('Мини-карта: модуль minimap.js экспортирует атлас и отрисовку',
+    typeof mm.buildWorldAtlas === 'function' && typeof mm.renderMinimap === 'function');
+  ok('Мини-карта: 2D-рендерер sprites.js удалён',
+    !fs.existsSync(`${ROOT}/www/js/sprites.js`));
+
+  // Цель отрисовки: свой canvas, контекст и плотность вместо полей рендерера
+  let drawn = 0;
+  const fakeCtx = new Proxy({}, {
+    get: (t, k) => {
+      if (k === 'canvas') return { width: 108, height: 108 };
+      if (['fillRect', 'clearRect', 'drawImage', 'beginPath', 'moveTo', 'lineTo', 'closePath',
+        'fill', 'stroke', 'save', 'restore', 'translate', 'rotate', 'scale', 'strokeRect',
+        'arc', 'fillText', 'setTransform', 'createLinearGradient'].includes(k)) {
+        return k === 'drawImage' ? () => { drawn++; } : () => {};
+      }
+      return () => {};
+    },
+    set: () => true
+  });
+  const target = mm.createMinimapTarget(null);
+  target.canvas = { width: 216, height: 216 };
+  target.ctx = fakeCtx;
+  target.dpr = 2;
+  let err = null;
+  try { mm.renderMinimap(eng, target); } catch (e) { err = e; }
+  ok('Мини-карта: рисуется без 2D-рендерера', !err, err ? err.message : 'ок');
+  ok('Мини-карта: кадр карты попал в цель отрисовки', drawn > 0, `drawImage ×${drawn}`);
+  ok('Мини-карта: у цели есть кэш атласа', '_atlasSeed' in target && '_atlasVersion' in target);
+}
+
 console.log(`\nИТОГ: ${pass}/${pass + fail} проверок 3D-сцен и моста успешно${fail ? `, провалено: ${fail}` : ''}`);
 if (fail) process.exitCode = 1;

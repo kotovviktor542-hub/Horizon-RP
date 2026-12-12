@@ -44,8 +44,6 @@ html, body {
   touch-action: none;
 }
 
-#game-canvas,
-#minimap-canvas,
 .px-img,
 .px-icon,
 .px-icon-w,
@@ -53,14 +51,6 @@ html, body {
 .card-px-icon {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-}
-
-#game-canvas {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  display: block;
 }
 
 .hidden {
@@ -431,37 +421,6 @@ html, body {
   gap: 6px;
 }
 
-.minimap-wrap {
-  position: relative;
-  /* Потолок по размеру канваса: 2D-карта не должна растягиваться ни при
-     каком содержимом или ошибке в размерах. */
-  max-width: 92px;
-  max-height: 92px;
-  flex: 0 0 auto;
-  border-radius: 10px;
-  overflow: hidden;
-  border: 2px solid rgba(148, 163, 184, 0.48);
-  background: #0f172a;
-  cursor: pointer;
-}
-
-#minimap-canvas {
-  display: block;
-  width: 84px;
-  height: 84px;
-}
-
-.day-chip {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  font-size: 9px;
-  font-weight: 800;
-  text-align: center;
-  background: rgba(15, 23, 42, 0.84);
-  padding: 2px 0;
-}
 
 .quick-menu-btns {
   display: grid;
@@ -556,192 +515,6 @@ body.mode3d .combo-badge {
   border-radius: 999px;
 }
 
-.interact-btn {
-  pointer-events: auto;
-  position: fixed;
-  /* Над панелью управления, с учётом навбара. Это 2D-режим — там свой слой. */
-  bottom: calc(158px + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  background: linear-gradient(180deg, #fbbf24, #d97706);
-  color: #0f172a;
-  border: 2px solid #fef3c7;
-  font-weight: 900;
-  font-size: 13px;
-  padding: 9px 16px;
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
-  cursor: pointer;
-  z-index: 22;
-  white-space: nowrap;
-}
-
-/* ── ДЖОЙСТИК И БОЕВОЙ КЛАСТЕР ────────────────────────────────────── */
-/* 2D-слой (устройства без WebGL): та же компактная геометрия, что и в 3D,
-   чтобы управление не занимало пол-экрана ни в одном режиме. */
-.controls-layer {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 168px;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  padding: 0 max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
-}
-
-.joystick-zone {
-  pointer-events: auto;
-  width: 128px;
-  height: 128px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.joystick-base {
-  width: 92px;
-  height: 92px;
-  opacity: var(--hud-opacity, 1);
-  border-radius: 50%;
-  background: rgba(15, 23, 42, 0.56);
-  border: 2px solid rgba(148, 163, 184, 0.42);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.joystick-base.active {
-  border-color: rgba(56, 189, 248, 0.85);
-}
-
-.joystick-knob {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #e2e8f0, #64748b);
-  border: 2px solid #f8fafc;
-}
-
-.combat-cluster {
-  pointer-events: auto;
-  position: relative;
-  width: 192px;
-  height: 158px;
-}
-
-.ctrl-btn {
-  position: absolute;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  color: #fff;
-  font-weight: 800;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: rgba(15, 23, 42, 0.84);
-  box-shadow: 0 5px 15px rgba(0, 0, 0, 0.52);
-  cursor: pointer;
-}
-
-.ctrl-btn.pressed {
-  transform: scale(0.91);
-  filter: brightness(1.22);
-}
-
-.ctrl-btn.big.attack {
-  right: 0;
-  bottom: 0;
-  width: 64px;
-  height: 64px;
-  font-size: 20px;
-  background: radial-gradient(circle at 35% 30%, #ef4444, #991b1b);
-  border-color: #fca5a5;
-}
-.ctrl-btn.big.attack span { font-size: 10px; margin-top: 1px; letter-spacing: 0.6px; }
-
-.ctrl-btn.medium {
-  width: 44px;
-  height: 44px;
-  font-size: 15px;
-}
-.ctrl-btn.medium span { font-size: 8px; }
-
-.ctrl-btn.jump {
-  right: 72px;
-  bottom: 0;
-  background: rgba(14, 116, 144, 0.8);
-  border-color: #67e8f9;
-}
-
-.ctrl-btn.dash {
-  right: 68px;
-  bottom: 50px;
-  background: rgba(30, 64, 175, 0.8);
-  border-color: #93c5fd;
-}
-
-.ctrl-btn.small.heal {
-  right: 124px;
-  bottom: 0;
-  width: 38px;
-  height: 38px;
-  background: rgba(21, 128, 61, 0.82);
-  border-color: #86efac;
-}
-
-.ctrl-btn.small.grenade {
-  right: 120px;
-  bottom: 44px;
-  width: 38px;
-  height: 38px;
-  background: rgba(180, 83, 9, 0.82);
-  border-color: #fdba74;
-}
-
-.px-btn-img {
-  width: 20px;
-  height: 20px;
-}
-
-.count-pill {
-  position: absolute;
-  bottom: -3px;
-  right: -3px;
-  background: #0f172a;
-  border: 1px solid #cbd5e1;
-  border-radius: 7px;
-  padding: 0 4px;
-  font-size: 9px;
-}
-
-.ctrl-btn.skill {
-  width: 36px;
-  height: 36px;
-  font-size: 14px;
-}
-.ctrl-btn.skill small {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  background: rgba(2, 6, 23, 0.76);
-  color: #fde047;
-}
-.ctrl-btn.skill small:empty { display: none; }
-
-/* Навыки 2D — плотная сетка над боевым блоком, без наложения на кнопки */
-.ctrl-btn.s1 { right: 116px; bottom: 88px;  border-color: #fb923c; }
-.ctrl-btn.s2 { right: 77px;  bottom: 100px; border-color: #38bdf8; }
-.ctrl-btn.s3 { right: 38px;  bottom: 88px;  border-color: #4ade80; }
-.ctrl-btn.s4 { right: 116px; bottom: 128px; border-color: #f97316; }
-.ctrl-btn.s5 { right: 77px;  bottom: 140px; border-color: #7dd3fc; }
-.ctrl-btn.s6 { right: 38px;  bottom: 128px; border-color: #a855f7; }
 
 /* ── МОДАЛЬНЫЕ ОКНА ───────────────────────────────────────────────── */
 .modal-backdrop {
@@ -978,16 +751,6 @@ body.mode3d .combo-badge {
 
 @media (max-height: 450px) {
   .hud-bars-card { padding: 4px 7px; min-width: 0; max-width: 210px; }
-  #minimap-canvas { width: 62px; height: 62px; }
-  .controls-layer { height: 150px; }
-  /* Масштаб не «уменьшает плавающие кнопки», а сжимает весь кластер целиком:
-     относительные смещения внутри него остаются согласованными. */
-  .combat-cluster { transform: scale(0.9); transform-origin: bottom right; }
-  .joystick-zone { transform: scale(0.9); transform-origin: bottom left; }
-  .ctrl-btn.big.attack { width: 58px; height: 58px; font-size: 18px; }
-  .ctrl-btn.medium { width: 40px; height: 40px; font-size: 14px; }
-  .ctrl-btn.small.heal, .ctrl-btn.small.grenade, .ctrl-btn.small.reload { width: 34px; height: 34px; }
-  .ctrl-btn.skill { width: 33px; height: 33px; font-size: 13px; }
 }
 
 /* ── VEXMORA 2.0: объявление об обновлении, перезарядка, новые карточки ── */
@@ -1046,27 +809,6 @@ body.mode3d .combo-badge {
 .update-section b { color: #fde68a; font-size: 13px; }
 .update-section p { margin: 3px 0 0 !important; font-size: 12px !important; }
 
-.ctrl-btn.small.reload {
-  right: 124px;
-  bottom: 88px;
-  width: 38px;
-  height: 38px;
-  background: rgba(14, 116, 144, 0.92);
-  border-color: #67e8f9;
-  font-size: 18px;
-}
-.ctrl-btn.small.reload small {
-  position: absolute;
-  bottom: -4px;
-  right: -4px;
-  background: #0f172a;
-  border: 1px solid #67e8f9;
-  border-radius: 7px;
-  padding: 0 4px;
-  font-size: 9px;
-  color: #bae6fd;
-}
-
 .mod-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .mod-chip {
   font-size: 10px;
@@ -1103,10 +845,6 @@ body.mode3d .combo-badge {
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   white-space: nowrap;
 }
-
-/* Скрываем 2D-слой управления, когда активен 3D */
-body.mode3d .legacy-2d-layer { display: none !important; }
-body.mode2d .hud3d { display: none !important; }
 
 /* Контейнер 3D-HUD — CSS Grid из четырёх независимых областей.
    Раньше каждый блок был отдельным position:absolute с магическими top/right,
@@ -1686,8 +1424,6 @@ body.mode2d .hud3d { display: none !important; }
   }
 }
 
-/* Плавное появление игры */
-#game-canvas { background: #05070f; }
 /* Раньше панель героя размывала кадр под собой (blur 4px), а вместе с ней
    «мыльными» пятнами выглядели кнопки и джойстик: глаз читает размытие как
    потерю резкости ВСЕЙ картинки, хотя 3D-сцена под ним рисуется чётко.
@@ -1736,18 +1472,6 @@ body.mode3d #hud .hud-bars-card {
   transition: width 0.35s ease;
 }
 #loading3d .load3d-hint { font-size: 13px; color: #8fa4c2; }
-#loading3d .load3d-skip {
-  margin-top: 6px;
-  padding: 10px 22px;
-  border-radius: 10px;
-  border: 1px solid rgba(140, 180, 240, 0.5);
-  background: #22304a;
-  color: #e7eefb;
-  font-size: 15px;
-  cursor: pointer;
-}
-#loading3d .load3d-skip:active { transform: scale(0.97); }
-
 /* Экран ошибки WebGL */
 #nolwebgl {
   position: fixed;
@@ -1886,14 +1610,6 @@ body.mode3d .hud3d-menu {
   touch-action: none;
 }
 body.mode3d #game-canvas-3d { display: block; }
-body.mode3d #game-canvas { visibility: hidden; }
-body.mode2d #game-canvas { visibility: visible; }
-
-/* В 3D-режиме плавающая кнопка взаимодействия скрыта полностью: там работает
-   своя кнопка в боевой области (.a3d.interact) плюс баннер
-   #btn3d-interact-main. Раньше она висела на top:46% справа и на низких
-   экранах ложилась на колонку разделов. */
-body.mode3d .interact-btn { display: none !important; }
 
 /* Баннер взаимодействия: строка над боевым кластером в области bottom-right.
    Появляется, когда рядом есть объект, и не перекрывает ни одну кнопку —

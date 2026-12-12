@@ -1,5 +1,5 @@
 // VEXMORA 3D — сквозные проверки в jsdom: титул → старт → 3D-кадры → ввод → бой →
-// меню → качество → погода, плюс принудительные режимы ?mode=2d и ?mode=3d.
+// меню → качество → погода, плюс режим ?mode=3d и проверка удаления 2D-режима.
 //
 // WebGL подменяется тестовой фабрикой рендерера (настоящего WebGL в Node нет),
 // всё остальное — настоящий код игры: main.js, GameEngine, Game3D, World3D.
@@ -16,7 +16,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..', 'www');
 
 const scenarioArg = process.argv[2];
-const SCENARIOS = ['boot', 'title', 'main', 'forced2d', 'forced3d'];
+const SCENARIOS = ['boot', 'title', 'main', 'legacy2d', 'forced3d'];
 
 // Каждый сценарий — отдельный процесс: main.js кэшируется как ES-модуль,
 // а window/document подменяются, поэтому в одном процессе сценарии не уживаются.
@@ -40,7 +40,8 @@ try {
 }
 
 const scenario = scenarioArg;
-const url = scenario === 'forced2d' ? 'http://localhost/?mode=2d'
+// legacy2d — старая ссылка ?mode=2d: 2D-режима больше нет, должен открыться 3D.
+const url = scenario === 'legacy2d' ? 'http://localhost/?mode=2d'
   : scenario === 'forced3d' ? 'http://localhost/?mode=3d'
   : 'http://localhost/';
 
@@ -193,11 +194,10 @@ if (BOOT_ONLY) {
   await new Promise((r) => setTimeout(r, 700));
   const doc = doc0;
   const loading = doc.getElementById('loading3d');
-  const skip = doc.getElementById('btn3d-skip');
   check('Титульный экран активен', !doc.getElementById('title-screen').classList.contains('hidden'));
   check('Оверлей загрузки не перекрывает титул', loading.style.display === 'none',
     `display=${loading.style.display || '(по умолчанию block)'}`);
-  check('Кнопка «Играть в 2D» скрыта до старта', skip.classList.contains('hidden'));
+  check('Кнопки «Играть в 2D» на экране загрузки больше нет', !doc.getElementById('btn3d-skip'));
 
   // Во время старта прогресс должен быть виден
   doc.getElementById('btn-new-game').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
@@ -208,15 +208,16 @@ if (BOOT_ONLY) {
   check('После старта прогресс скрыт', loading.style.display === 'none' && loading.classList.contains('done'));
   check('Игра запущена в 3D', doc.body.classList.contains('mode3d') && game.engine.paused === false);
 
-  // Долгая загрузка → предлагаем 2D и запускаем игру
+  // Долгая загрузка → честная подсказка вместо прежнего «играть в 2D»
   game.debug.showLoading();
   await new Promise((r) => setTimeout(r, 300));
   check('Оверлей показан по запросу', loading.style.display === 'flex');
   await new Promise((r) => setTimeout(r, 6300));
-  check('Через 6 с появляется кнопка «Играть в 2D»', !skip.classList.contains('hidden'),
+  check('Через 6 с подсказка сообщает о долгой загрузке',
+    /затянулась/i.test(doc.getElementById('load3d-hint').textContent),
     doc.getElementById('load3d-hint').textContent);
   game.debug.hideLoading();
-  check('Скрытие оверлея убирает кнопку', skip.classList.contains('hidden'));
+  check('Скрытие оверлея срабатывает', loading.style.display === 'none');
 
   check('Без ошибок в консоли', errors.length === 0, errors.slice(0, 2).join(' | '));
   console.log(ok && errors.length === 0 ? '\nE2E 3D (boot) OK' : '\nE2E 3D (boot) FAILED');
@@ -230,11 +231,13 @@ await new Promise((r) => setTimeout(r, 1500));
 const body = window.document.body;
 const g3 = window.__vexmora3d;
 
-if (scenario === 'forced2d') {
-  check('WebGL есть, но ?mode=2d включает 2D', !body.classList.contains('mode3d') && body.classList.contains('mode2d'));
-  check('3D-движок не создавался', !g3);
-  check('Рендерер 3D не инициализировался', rendererFactoryCalls === 0, `вызовов: ${rendererFactoryCalls}`);
+if (scenario === 'legacy2d') {
+  // Старая ссылка ?mode=2d больше не переключает режим: 2D-игры нет.
+  check('?mode=2d больше не включает 2D — игра идёт в 3D', body.classList.contains('mode3d'));
+  check('Класс mode2d не выставляется', !body.classList.contains('mode2d'));
   check('Экран «нет WebGL» не показан', !window.document.getElementById('nolwebgl')?.classList.contains('show'));
+  check('2D-канваса в разметке нет', !window.document.getElementById('game-canvas'));
+  check('2D-кнопок управления нет', !window.document.getElementById('btn-attack') && !window.document.getElementById('joystick-zone'));
 } else {
   check('3D-режим активирован', body.classList.contains('mode3d'));
   check('Сцена 3D не пуста', (g3?.scene?.children?.length || 0) > 10, `объектов: ${g3?.scene?.children?.length}`);
@@ -282,7 +285,7 @@ if (scenario === 'forced2d') {
   g3.applyQuality('low');
   check('Качество «Низкое» применяется', g3.quality3d === 'low' && g3.renderer.shadowMap.enabled === false);
 
-  // DPI: режим резкости из настроек доходит и до 3D-слоя, и до 2D-рендера
+  // DPI: режим резкости из настроек доходит до 3D-слоя (2D-рендера больше нет)
   const dprOf3d = () => g3.renderer.getPixelRatio?.() ?? g3.density ?? 1;
   g3.applyQuality('high', false);      // ровный пресет для сравнения режимов
   game.ui.applySharpness('auto');
@@ -291,16 +294,12 @@ if (scenario === 'forced2d') {
   const effDpr3d = dprOf3d();
   check('DPI: «Экономия» снижает плотность 3D-слоя', effDpr3d < baseDpr3d,
     `${baseDpr3d} → ${effDpr3d}`);
-  check('DPI: режим доходит до 2D-рендера', game.renderer.sharpness === 'efficient',
-    `2D=${game.renderer.sharpness}, DPR ${game.renderer.dpr}`);
   game.ui.applySharpness('max');
   const maxDpr = dprOf3d();
-  check('DPI: «Максимум» поднимает плотность обоих слоёв',
-    maxDpr > baseDpr3d && game.renderer.sharpness === 'max',
-    `3D ${effDpr3d} → ${maxDpr}, 2D DPR ${game.renderer.dpr}`);
+  check('DPI: «Максимум» поднимает плотность 3D-слоя', maxDpr > baseDpr3d,
+    `${effDpr3d} → ${maxDpr}`);
   game.ui.applySharpness('auto');
-  check('DPI: возврат к «Авто» синхронизирует оба слоя',
-    g3.sharpness === 'auto' && game.renderer.sharpness === 'auto');
+  check('DPI: возврат к «Авто» применяется к 3D-слою', g3.sharpness === 'auto');
   check('DPI: режим сохраняется в настройках', game.engine.settings.sharpness === 'auto');
 
   // Аптечка, зелье, смена оружия и навыки из 3D-HUD
@@ -360,6 +359,19 @@ if (scenario === 'forced2d') {
     check('Содержимое меню отрисовано', cards > 0, `элементов: ${cards}`);
     game.ui.closeModal();
   }
+
+  // Мини-карта: рисуется модулем minimap.js, а не удалённым 2D-рендерером
+  g3._mapTimer = 999;              // заставляем _drawOverlay сработать на следующем кадре
+  g3.update(1 / 60);
+  const mmCanvas = window.document.getElementById('minimap3d');
+  check('Мини-карта 3D в разметке есть', !!mmCanvas);
+  // jsdom без нативного canvas не даёт 2D-контекст, поэтому проверяем сам
+  // объект мини-карты: он должен быть целью отрисовки, а не 2D-рендерером.
+  const mmTarget = window.__vexmoraGame.minimap;
+  check('Мини-карта — самостоятельный объект (canvas + плотность + кэш атласа)',
+    !!mmTarget && typeof mmTarget.resize === 'function' && '_atlasSeed' in mmTarget && 'dpr' in mmTarget,
+    mmTarget ? `DPR ${mmTarget.dpr}` : 'объекта нет');
+  check('2D-рендерера в сборке игры больше нет', !window.__vexmoraGame.renderer);
 
   // Свет дня и ночи
   game.engine.timeOfDay = 0.02;

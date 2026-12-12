@@ -1,20 +1,20 @@
-// Точка входа VEXMORA — ГЛОБАЛЬНОЕ 3D-ОБНОВЛЕНИЕ.
+// Точка входа VEXMORA — 3D.
 // Игра запускается в полноценном 3D-режиме (three.js): объёмный мир, свободная
-// камера от третьего лица, динамическое освещение и погода. Если WebGL недоступен,
-// автоматически включается классический 2D-режим — прогресс и механики общие.
+// камера от третьего лица, динамическое освещение и погода. 2D-режима больше
+// нет: если WebGL недоступен, показываем экран совместимости, а не рисуем
+// игру спрайтами.
 
 import { SoundEngine } from './audio.js';
 import { GameEngine, detectQuality3D } from './engine.js';
-import { Renderer } from './sprites.js';
+import { createMinimapTarget } from './minimap.js';
 import { InputController } from './input.js';
 import { UIManager } from './ui.js';
 import { runStudioIntro } from './studio-intro.js';
 import { MainMenu } from './menu.js';
 
-const canvas2d = document.getElementById('game-canvas');     // 2D-слой (титул, мини-карта, фолбэк)
-const canvas3d = document.getElementById('game-canvas-3d');  // WebGL-слой (основной режим)
+const canvas3d = document.getElementById('game-canvas-3d');  // WebGL-слой (единственный рендер)
 const titleCanvas = document.getElementById('title-canvas-3d'); // WebGL-фон меню
-const minimap = document.getElementById('minimap-canvas');
+const minimap = createMinimapTarget(document.getElementById('minimap-canvas'));
 const loading3d = document.getElementById('loading3d');
 const loadFill = document.getElementById('load3d-fill');
 const loadHint = document.getElementById('load3d-hint');
@@ -22,10 +22,7 @@ const nolwebgl = document.getElementById('nolwebgl');
 
 const sound = new SoundEngine();
 const engine = new GameEngine(sound);
-const renderer = new Renderer(canvas2d, minimap);
-// Режим резкости DPI из сохранения применяем до первого кадра
-renderer.setSharpness?.(engine.settings.sharpness || 'auto');
-const ui = new UIManager(engine, renderer);
+const ui = new UIManager(engine, minimap);
 
 engine.paused = true;
 
@@ -100,13 +97,13 @@ const input = new InputController({
 
 // ── 3D-сцена главного меню ────────────────────────────────────────────────
 // Грузится отдельно от игрового Game3D: меню не должно ждать весь мир.
-// Если WebGL нет или сцена упала — под меню остаётся 2D-титул (как раньше),
+// Если WebGL нет или сцена упала — под меню остаётся статичная подложка,
 // а кнопки работают в любом случае.
 async function loadTitleScene() {
   if (titleSceneState === 'loading' || titleSceneState === 'ready') return titleScene;
-  if (!webglAvailable || forcedMode === '2d') {
+  if (!webglAvailable) {
     titleSceneState = 'failed';
-    menu.failStatus('2D-режим: 3D-фон недоступен');
+    menu.failStatus('WebGL недоступен');
     return null;
   }
   titleSceneState = 'loading';
@@ -127,7 +124,7 @@ async function loadTitleScene() {
     window.__vexmoraTitleScene = scene;
     return scene;
   } catch (err) {
-    console.warn('[VEXMORA] 3D-сцена меню недоступна, остаётся 2D-титул:', err?.message);
+    console.warn('[VEXMORA] 3D-сцена меню недоступна, остаётся статичная подложка:', err?.message);
     titleSceneState = 'failed';
     titleScene = null;
     titleCanvas.classList.remove('is-live');
@@ -230,12 +227,8 @@ function hasWebGL() {
   }
 }
 
-// Ручное принуждение режима: ?mode=2d (отладка/слабые устройства), ?mode=3d (игнорирует автоподбор)
-let forcedMode = null;
-try {
-  const p = new URLSearchParams(location.search).get('mode');
-  if (p === '2d' || p === '3d') forcedMode = p;
-} catch { /* location недоступен — обычный автозапуск */ }
+// ?mode=2d больше не переключает рендер — 2D-игры нет. Старые ссылки просто
+// открывают обычный 3D-режим (никакой ошибки игроку).
 
 const webglAvailable = hasWebGL();
 let game3d = null;
@@ -259,17 +252,13 @@ function showLoading() {
   loading3d.style.display = 'flex';
   setLoading(10, 'Подготовка 3D-движка…');
   setLoading(12, 'Подготовка 3D-движка…');
-  // Если через 6 с всё ещё грузимся — предлагаем сразу играть в 2D
-  const skip = document.getElementById('btn3d-skip');
-  if (skip) skip.classList.add('hidden');
+  // Если через 6 с всё ещё грузимся — говорим об этом честно, вместо
+  // прежнего предложения «играть в 2D» (2D-режима больше нет).
   clearTimeout(skipTimer);
   skipTimer = setTimeout(() => {
-    const btn = document.getElementById('btn3d-skip');
-    if (btn && loadingVisible) {
-      btn.classList.remove('hidden');
-      const hint = document.getElementById('load3d-hint');
-      if (hint) hint.textContent = 'Загрузка затянулась — можно играть в 2D';
-    }
+    if (!loadingVisible) return;
+    const hint = document.getElementById('load3d-hint');
+    if (hint) hint.textContent = 'Загрузка затянулась — устройство медленное, ждём…';
   }, 6000);
 }
 function hideLoading() {
@@ -278,7 +267,6 @@ function hideLoading() {
   if (!loading3d) return;
   loading3d.classList.add('done');
   loading3d.style.display = 'none';
-  document.getElementById('btn3d-skip')?.classList.add('hidden');
 }
 function setLoading(pct, text) {
   if (loadFill) loadFill.style.width = `${Math.max(8, Math.min(100, pct))}%`;
@@ -286,12 +274,12 @@ function setLoading(pct, text) {
 }
 
 async function enable3D() {
-  if (!webglAvailable || forcedMode === '2d') return false;
+  if (!webglAvailable) return false;
   try {
     showLoading();
     await nextFrame();                    // показываем «Подготовка 3D-движка…»
     setLoading(28, 'Генерация ландшафта и биомов…');
-    // Динамический импорт: 2D-игра остаётся рабочей, если 3D-модули не загрузились
+    // Динамический импорт: модули 3D тянутся лениво, чтобы старт не ждал сеть
     const mod = await import('../js3d/game/game3d.js');
     await nextFrame();
     setLoading(58, 'Построение лесов, крепостей и руин…');
@@ -311,7 +299,7 @@ async function enable3D() {
       rendererFactory: window.__VEXMORA_RENDERER_FACTORY || null
     });
     await game3d.initStaged((pct, text) => setLoading(pct, text));
-    game3d.attachRenderer2D(renderer);
+    game3d.attachMinimap(minimap);
     game3d._uiToggle = (tab) => {
       if (tab === null) { ui.closeModal(); return; }
       if (!document.getElementById('modal-panel').classList.contains('hidden') && ui.activeTab === tab) ui.closeModal();
@@ -320,8 +308,11 @@ async function enable3D() {
     game3d._onInteract = (res) => ui.handleInteractionResult(res);
     game3d.start();                       // включает клавиатуру 3D-режима
     game3d.onError = (err) => {
-      console.error('[VEXMORA 3D] Критическая ошибка, переключаюсь в 2D:', err);
-      fallbackTo2D('3D-движок остановлен из-за ошибки');
+      // 2D-фолбэка нет — честно сообщаем и возвращаем игрока в меню,
+      // вместо того чтобы молча показать неподвижный кадр.
+      console.error('[VEXMORA 3D] Критическая ошибка рендера:', err);
+      ui.toast?.('⚠️ 3D-движок остановлен из-за ошибки — возврат в меню', '#f59e0b');
+      returnToTitle();
     };
     game3d.onAutoQuality = (level) => {
       const labels = { low: 'Низкое', medium: 'Среднее', high: 'Высокое', ultra: 'Ультра' };
@@ -335,7 +326,6 @@ async function enable3D() {
     game3d.render(0.016);
     mode3d = true;
     document.body.classList.add('mode3d');
-    document.body.classList.remove('mode2d');
     input.keyboardEnabled = false;
     input.resetAll();
     ui.attach3D?.(game3d);
@@ -349,74 +339,26 @@ async function enable3D() {
     mode3d = false;
     document.body.classList.remove('mode3d');
     hideLoading();
-    // Третья линия защиты: пробный кадр упал — играем в 2D, но не молчим
-    ui.toast?.('⚠️ 3D недоступен на этом устройстве — включён 2D-режим', '#f59e0b');
+    // Резервного 2D-рендера нет: показываем экран совместимости.
+    ui.toast?.('⚠️ 3D-движок не запустился на этом устройстве', '#f59e0b');
     return false;
   }
 }
 
-function fallbackTo2D(reason) {
-  if (game3d) {
-    try { game3d.dispose(); } catch { /* уже остановлен */ }
-    game3d = null;
-  }
-  mode3d = false;
-  document.body.classList.remove('mode3d');
-  document.body.classList.add('mode2d');
-  input.keyboardEnabled = true;
-  renderer.resize(engine.settings.quality);
-  if (reason) ui.toast?.(`⚠️ ${reason}. Включён 2D-режим`, '#f59e0b');
-}
-
-// Кнопка «играть в 2D» прямо на экране загрузки (если 3D не успел)
-let pendingStart = null;
-document.getElementById('btn3d-skip')?.addEventListener('click', () => {
-  const loadSaved = pendingStart === true;
-  pendingStart = null;
-  forcedMode = '2d';
-  hideLoading();
-  fallbackTo2D(null);
-  if (!document.getElementById('title-screen').classList.contains('hidden')) ui.startGame(loadSaved);
-});
-
-// Кнопка «играть в 2D» на экране отсутствия WebGL
-document.getElementById('btn-fallback-2d')?.addEventListener('click', () => {
-  if (nolwebgl) nolwebgl.classList.remove('show');
-  hideLoading();
-  document.body.classList.add('mode2d');
-});
-
 // ── Старт игры ───────────────────────────────────────────────────────────
-// Страховка: если инициализация 3D зависла (тяжёлый телефон, драйвер WebGL),
-// через 20 с принудительно уходим в 2D — игра всегда запускается.
-let startWatchdog = null;
+// Резервного рендера нет: либо 3D поднялся, либо честно показываем экран
+// совместимости. Watchdog на 20 с убран — он существовал только чтобы
+// успеть переключиться в 2D.
 async function startGame(loadSaved) {
-  pendingStart = !!loadSaved;
-  if (startWatchdog) clearTimeout(startWatchdog);
-  if (webglAvailable && forcedMode !== '2d') {
-    startWatchdog = setTimeout(() => {
-      if (!mode3d) {
-        console.warn('[VEXMORA 3D] Инициализация заняла слишком много времени — 2D-режим');
-        fallbackTo2D('3D-движок не успел запуститься');
-        hideLoading();
-      }
-    }, 20000);
-  }
   const ok3d = await enable3D();
-  if (startWatchdog) { clearTimeout(startWatchdog); startWatchdog = null; }
-  if (ok3d) hideLoading();
-  if (!ok3d && !webglAvailable && forcedMode !== '2d') {
-    // Показываем экран совместимости, игра всё равно доступна в 2D
+  if (!ok3d) {
     if (nolwebgl) nolwebgl.classList.add('show');
-    fallbackTo2D(null);
-  } else if (!ok3d) {
-    fallbackTo2D(forcedMode === '2d' ? 'Включён 2D-режим по запросу' : '3D недоступен на этом устройстве');
+    return;                              // экран совместимости уже на экране
   }
-  pendingStart = null;
   ui.startGame(loadSaved);
 }
 
-// ── Главный цикл: движок → 3D-рендер (или 2D-рендер как фолбэк) ──────────
+// ── Главный цикл: движок → 3D-рендер ─────────────────────────────────────
 // Пока висит заставка VEXMORA STUDIO, титульный фон не перерисовывается:
 // он всё равно закрыт непрозрачным слоем.
 let introOver = false;
@@ -442,8 +384,7 @@ function loop(now) {
 
   if (!engine.paused) {
     // В 3D-режиме источник ввода — 3D-контроллер (стик #stick3d + клавиатура 3D).
-    // Раньше всегда брался 2D-стик, который в 3D скрыт: герой не двигался со
-    // стика, а клавиши дублировались. Теперь 2D-стик остаётся для 2D-режима.
+    // Ввод целиком берётся из 3D-контроллера (стик #stick3d + клавиатура 3D).
     const state = (mode3d && game3d && typeof game3d.buildInputState === 'function')
       ? game3d.buildInputState(rawDt)
       : input.getState();
@@ -469,9 +410,6 @@ function loop(now) {
       titleScene.update(Math.min(rawDt, 0.05));
       titleScene.render();
     }
-  } else if (document.getElementById('title-screen').classList.contains('hidden') || !webglAvailable) {
-    // Резервный 2D-режим: рисуем игру классическим рендерером
-    renderer.render(engine);
   }
 
   if (document.getElementById('title-screen').classList.contains('hidden')) {
@@ -494,9 +432,6 @@ const intro = runStudioIntro(() => {
   loadTitleScene();
 });
 
-// Титульный фон рисуем сразу: он нужен под заставкой и после неё, а
-// перерисовывать его каждый кадр незачем (это статичная картинка).
-renderer.render(engine);
 requestAnimationFrame(loop);
 
 // Прогреваем 3D-модуль заранее (без оверлея): к моменту нажатия «Играть»
@@ -505,12 +440,13 @@ requestAnimationFrame(loop);
 hideLoading();
 if (webglAvailable) {
   setTimeout(() => { import('../js3d/game/game3d.js').catch(() => {}); }, 120);
-} else {
-  document.body.classList.add('mode2d');
+} else if (nolwebgl) {
+  // WebGL нет — честный экран совместимости вместо спрайтового рендера.
+  nolwebgl.classList.add('show');
 }
 
 window.__vexmoraGame = {
-  engine, renderer, ui, input,
+  engine, minimap, ui, input,
   menu,                         // главное меню (см. js/menu.js)
   get titleScene() { return titleScene; },
   get titleSceneState() { return titleSceneState; },

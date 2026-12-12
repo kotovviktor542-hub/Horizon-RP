@@ -54,8 +54,6 @@
 }
 .title-canvas-3d.is-live { opacity: 1; }
 
-body.mode3d-menu #game-canvas { opacity: 0; }
-
 /* ── Вуаль и «кинематографичные» полосы ───────────────────────────────── */
 .menu-vignette {
   position: absolute;

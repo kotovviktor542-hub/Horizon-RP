@@ -20,13 +20,11 @@
   <link rel="stylesheet" href="css/menu.css" />
 </head>
 <body>
-  <!-- 2D-слой: титульный фон, мини-карта и резервный режим без WebGL -->
-  <canvas id="game-canvas"></canvas>
   <!-- 3D-фон главного меню: отдельный WebGL-канвас. У игры свой (ниже) —
        два рендерера на одном канвасе конфликтуют состоянием контекста, а
        освобождать чужой контекст при старте игры нельзя. -->
   <canvas id="title-canvas-3d" class="title-canvas-3d"></canvas>
-  <!-- 3D-слой: основной рендер игры (three.js/WebGL) -->
+  <!-- 3D-слой: единственный рендер игры (three.js/WebGL) -->
   <canvas id="game-canvas-3d"></canvas>
 
   <!-- ЗАСТАВКА VEXMORA STUDIO: показывается один раз при запуске, поверх всего.
@@ -67,18 +65,16 @@
     <div class="load3d-title">VEXMORA 3D</div>
     <div class="load3d-bar"><div class="load3d-fill" id="load3d-fill"></div></div>
     <div class="load3d-hint" id="load3d-hint">Загрузка мира…</div>
-    <!-- Появляется, если запуск 3D затянулся: игра всегда доступна в 2D -->
-    <button id="btn3d-skip" class="load3d-skip hidden">Играть в 2D</button>
   </div>
 
   <!-- Экран совместимости -->
   <div id="nolwebgl">
     <div style="font-size:22px;font-weight:700">WebGL недоступен</div>
     <p style="max-width:420px;color:#9fb2cc;font-size:14px;line-height:1.55">
-      Для 3D-режима VEXMORA нужен WebGL. Устройство или браузер его не поддерживает.
-      Можно продолжить в классическом 2D-режиме — весь прогресс сохраняется.
+      VEXMORA — полностью трёхмерная игра, ей нужен WebGL 2. Устройство или браузер
+      его не поддерживает. Обновите браузер или включите аппаратное ускорение.
+      Сохранённый прогресс не потерян.
     </p>
-    <button id="btn-fallback-2d">▶ Играть в 2D-режиме</button>
   </div>
 
   <!-- ГЛАВНОЕ МЕНЮ VEXMORA — игровой титул поверх живой 3D-сцены.
@@ -225,7 +221,7 @@
     </footer>
 
     <!-- ── Подпись версии ───────────────────────────────────────────── -->
-    <div class="menu-version" id="menu-version">v4.1.0</div>
+    <div class="menu-version" id="menu-version">v4.2.0</div>
 
     <!-- Статус инициализации 3D-сцены: показывается, пока мир строится -->
     <div class="menu-scene-status" id="menu-scene-status">
@@ -374,13 +370,8 @@
         </div>
       </div>
 
-      <!-- Мини-карта и быстрые вкладки -->
+      <!-- Быстрые вкладки -->
       <div class="hud-right-top">
-        <div class="minimap-wrap" id="btn-open-map" title="Карта и перемещение">
-          <canvas id="minimap-canvas" width="94" height="94"></canvas>
-          <span id="hud-daytime" class="day-chip">☀️ День 1</span>
-        </div>
-
         <div class="quick-menu-btns">
           <button class="icon-btn" data-open-tab="inventory" title="Арсенал и Рюкзак">🎒<span id="badge-inv" class="dot-badge hidden"></span></button>
           <button class="icon-btn" data-open-tab="hero" title="Характеристики и Навыки">⭐<span id="badge-hero" class="dot-badge hidden"></span></button>
@@ -395,40 +386,6 @@
     <div id="toast-stack" class="toast-stack"></div>
     <div id="combo-badge" class="combo-badge hidden">КОМБО ×3</div>
 
-    <!-- Контекстная кнопка взаимодействия (NPC, SHOP, Бункер, Машина, Костёр) -->
-    <button id="btn-interact" class="interact-btn hidden">💬 Взаимодействовать</button>
-
-    <!-- Резервный 2D-слой управления: скрыт в 3D-режиме, включается при отсутствии WebGL -->
-    <div class="controls-layer legacy-2d-layer">
-      <div id="joystick-zone" class="joystick-zone">
-        <div id="joystick-base" class="joystick-base">
-          <div id="joystick-knob" class="joystick-knob"></div>
-        </div>
-      </div>
-
-      <div class="combat-cluster">
-        <button id="btn-heal" class="ctrl-btn small heal" title="Аптечка">
-          <img src="assets/sprites/items/medkit.png" class="px-btn-img" alt="HP" />
-          <span id="hud-medkits" class="count-pill">3</span>
-        </button>
-        <button id="btn-reload" class="ctrl-btn small reload" title="Смена оружия">
-          <span>🔄</span><small id="hud-mag">12</small>
-        </button>
-        <button id="btn-grenade" class="ctrl-btn small grenade" title="Зелье">
-          <img src="assets/sprites/items/grenade.png" class="px-btn-img" alt="" />
-          <span id="hud-grenades" class="count-pill">2</span>
-        </button>
-        <button id="btn-skill-1" class="ctrl-btn skill s1" title="Навык 1"><span>⚔️</span><small id="cd-skill-1"></small></button>
-        <button id="btn-skill-2" class="ctrl-btn skill s2" title="Навык 2"><span>🌀</span><small id="cd-skill-2"></small></button>
-        <button id="btn-skill-3" class="ctrl-btn skill s3" title="Навык 3"><span>⚡</span><small id="cd-skill-3"></small></button>
-        <button id="btn-skill-4" class="ctrl-btn skill s4" title="Огненный Удар"><span>🔥</span><small id="cd-skill-4"></small></button>
-        <button id="btn-skill-5" class="ctrl-btn skill s5" title="Ледяной Взрыв"><span>❄️</span><small id="cd-skill-5"></small></button>
-        <button id="btn-skill-6" class="ctrl-btn skill s6" title="Теневой Телепорт"><span>🌑</span><small id="cd-skill-6"></small></button>
-        <button id="btn-dash" class="ctrl-btn medium dash" title="Рывок">💨<span>Рывок</span></button>
-        <button id="btn-jump" class="ctrl-btn medium jump" title="Прыжок">🦘<span>Прыжок</span></button>
-        <button id="btn-attack" class="ctrl-btn big attack" title="Атака">⚔<span>УДАР</span></button>
-      </div>
-    </div>
 
     <!-- ── 3D-управление ────────────────────────────────────────────────
          Раскладка — CSS Grid из ЧЕТЫРЁХ независимых областей экрана, а не
@@ -474,8 +431,8 @@
         <div class="fight3d">
           <!-- Лечение, защита и дополнительные действия — компактная группа -->
           <div class="utility3d">
-            <button id="btn3d-heal" class="a3d xs heal" title="Аптечка">❤️<span id="btn3d-heal-count" class="cnt3d">0</span></button>
-            <button id="btn3d-potion" class="a3d xs potion" title="Зелье">🧪<span id="btn3d-potion-count" class="cnt3d">0</span></button>
+            <button id="btn3d-heal" class="a3d xs heal" title="Аптечка">❤️<span id="btn3d-heal-count" class="cnt3d">0</span><span id="hud-medkits" class="count-pill hidden">0</span></button>
+            <button id="btn3d-potion" class="a3d xs potion" title="Зелье">🧪<span id="btn3d-potion-count" class="cnt3d">0</span><span id="hud-grenades" class="count-pill hidden">0</span></button>
             <button id="btn3d-block" class="a3d xs block" title="Блок">🛡</button>
             <button id="btn3d-weapon" class="a3d xs weapon" title="Сменить оружие">🔄</button>
             <button id="btn3d-interact" class="a3d xs interact" title="Взаимодействие">✋<span id="btn3d-interact-label"></span></button>

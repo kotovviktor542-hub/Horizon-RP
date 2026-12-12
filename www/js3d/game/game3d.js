@@ -12,6 +12,7 @@ import { PostFX } from '../core/postfx.js';
 import { CameraManager, CAMERA_MODE } from '../core/camera-manager.js';
 import { World3D } from './worldbridge.js';
 import { CAMPFIRES } from '../../js/data.js';
+import { renderMinimap } from '../../js/minimap.js';
 import {
   setDeferTextures, pendingMaterialNames, textureMaterial, materialNames,
   textureMaterialDraft, upgradeQueue, getMaterial, finishUpgrade,
@@ -1057,8 +1058,10 @@ export class Game3D {
   }
 
   // ── Мини-карта 3D (canvas поверх) ───────────────────────────────────────
-  attachRenderer2D(renderer2d) {
-    this.renderer2d = renderer2d;   // используется для отрисовки мини-карты
+  // Раньше сюда передавался весь 2D-рендерер и вызывался его renderMinimap().
+  // Теперь это отдельный minimap-объект (см. js/minimap.js).
+  attachMinimap(minimap) {
+    this.minimap = minimap;
   }
 
   // Мини-карта на Retina-экране должна быть резкой: буфер холста растягиваем
@@ -1088,8 +1091,9 @@ export class Game3D {
     const w = mm.width, h = mm.height;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    // Мини-карту рисует существующий 2D-рендерер во временный canvas
-    if (this.renderer2d && this.renderer2d.renderMinimap) {
+    // Мини-карта рисуется во временный canvas, затем копируется сюда —
+    // так размер мини-карты и её DPR не влияют на атлас мира.
+    if (this.minimap) {
       try {
         if (!this._offCanvas) {
           this._offCanvas = document.createElement('canvas');
@@ -1103,20 +1107,20 @@ export class Game3D {
           this._offCanvas.width = offSide;
           this._offCanvas.height = offSide;
         }
-        const prevCanvas = this.renderer2d.minimapCanvas;
-        const prevCtx = this.renderer2d.mmCtx;
-        const prevDpr = this.renderer2d.minimapDpr;
-        this.renderer2d.minimapCanvas = this._offCanvas;
-        this.renderer2d.mmCtx = this._offCtx;
-        // Буфер офскрина плотнее логических 108 px — рендерер должен об этом знать,
-        // иначе карта нарисуется в четверть площади и растянется при копировании.
-        this.renderer2d.minimapDpr = offSide / 108;
+        const prevCanvas = this.minimap.canvas;
+        const prevCtx = this.minimap.ctx;
+        const prevDpr = this.minimap.dpr;
+        this.minimap.canvas = this._offCanvas;
+        this.minimap.ctx = this._offCtx;
+        // Буфер офскрина плотнее логических 108 px — карта должна об этом знать,
+        // иначе нарисуется в четверть площади и растянется при копировании.
+        this.minimap.dpr = offSide / 108;
         this._offCtx.setTransform(1, 0, 0, 1, 0, 0);
         this._offCtx.clearRect(0, 0, offSide, offSide);
-        this.renderer2d.renderMinimap(this.engine);
-        this.renderer2d.minimapCanvas = prevCanvas;
-        this.renderer2d.mmCtx = prevCtx;
-        this.renderer2d.minimapDpr = prevDpr;
+        renderMinimap(this.engine, this.minimap);
+        this.minimap.canvas = prevCanvas;
+        this.minimap.ctx = prevCtx;
+        this.minimap.dpr = prevDpr;
         ctx.imageSmoothingEnabled = false;
         ctx.drawImage(this._offCanvas, 0, 0, w, h);
       } catch (err) {
@@ -1176,6 +1180,12 @@ export class Game3D {
     if (healCount) healCount.textContent = cons.medkit ?? 0;
     const potionCount = document.getElementById('btn3d-potion-count');
     if (potionCount) potionCount.textContent = cons.potion ?? 0;
+    // Мини-кнопок 2D больше нет — дубли счётчиков, которые раньше обновлял
+    // UI-менеджер, живут на 3D-кнопках.
+    const medkits = document.getElementById('hud-medkits');
+    if (medkits) medkits.textContent = cons.medkit ?? 0;
+    const grenades = document.getElementById('hud-grenades');
+    if (grenades) grenades.textContent = cons.grenade ?? 0;
     const healBtn = document.getElementById('btn3d-heal');
     if (healBtn) healBtn.classList.toggle('hint', (cons.medkit ?? 0) > 0 && this.engine.player.hp < this.engine.player.maxHp * 0.5);
 

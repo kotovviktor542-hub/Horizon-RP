@@ -62,7 +62,7 @@ export class GameEngine {
     this.paused = false;
 
     this.settings = {
-      quality: 'medium',     // качество 2D-рендера: 'low' | 'medium' | 'high'
+      quality: 'medium',     // плотность эффектов/спавна: 'low' | 'medium' | 'high'
       quality3d: 'high',     // качество 3D: 'low' | 'medium' | 'high' | 'ultra'
       quality3dAuto: true,   // подобрано автоматически по устройству (можно переопределить)
       // Резкость на экране: 'auto' — по бюджету пикселей, 'max' — нативный DPR,

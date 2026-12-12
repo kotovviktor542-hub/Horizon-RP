@@ -9,14 +9,17 @@ import {
 import { getBiomeIdAt, dist2 } from './world.js';
 import { MAP_BIOMES } from './mapgen.js';
 import { overlayDensity, sizeCanvasForDpr, cssSizeOf, screenDensity, describeDpi } from './dpi.js';
+import { renderMinimap } from './minimap.js';
 
 // Версия анонса: смените строку — доска «Что нового» покажется снова один раз
 const ANNOUNCE_SEEN_KEY = 'vexmora_announce_seen_3d_v2';
 
 export class UIManager {
-  constructor(engine, renderer) {
+  constructor(engine, minimap) {
     this.engine = engine;
-    this.renderer = renderer;
+    // Мини-карта: отдельный маленький объект (canvas + контекст + кэш атласа).
+    // Раньше это был 2D-рендерер целиком — теперь только карта.
+    this.minimap = minimap;
     this.activeTab = 'inventory';
     this.hudTick = 0;
     this.fpsValue = 60;
@@ -49,7 +52,6 @@ export class UIManager {
       updateSections: document.getElementById('update-sections'),
       hudMedkits: document.getElementById('hud-medkits'),
       hudGrenades: document.getElementById('hud-grenades'),
-      hudDaytime: document.getElementById('hud-daytime'),
       questTracker: document.getElementById('quest-tracker'),
       questTitle: document.getElementById('quest-tracker-title'),
       questGoal: document.getElementById('quest-tracker-goal'),
@@ -172,7 +174,6 @@ export class UIManager {
       this.engine.saveGame(true);
     }
     this.engine.sound.enabled = this.engine.settings.sound;
-    this.renderer.resize(this.engine.settings.quality);
 
     this.els.titleScreen.classList.add('hidden');
     this.els.hud.classList.remove('hidden');
@@ -303,13 +304,10 @@ export class UIManager {
 
   // Прозрачность интерфейса: значение 0.3…1.0 хранится в настройках.
   // Меняется только прозрачность кнопок — размеры и раскладка не трогаются.
-  // DPI: режим резкости влияет и на 3D-слой, и на 2D-рендер с мини-картой.
-  // Держим оба в одном состоянии, иначе после «Экономии» 2D-фолбэк оставался
-  // резким, а 3D — мыльным.
+  // DPI: режим резкости влияет на 3D-слой и на мини-карту.
   applySharpness(mode) {
     const m = ['auto', 'max', 'efficient'].includes(mode) ? mode : 'auto';
     this.engine.settings.sharpness = m;
-    try { this.renderer.setSharpness?.(m); } catch { /* рендер ещё не готов */ }
     try { this.game3d?.applySharpness?.(m, false); } catch { /* 3D выключен */ }
     return m;
   }
@@ -375,11 +373,10 @@ export class UIManager {
     this.els.hudWeaponImg.src = wDef.icon;
     this.els.hudWeaponName.textContent = upg > 0 ? `${wDef.name.split(' ').pop()} +${upg}` : wDef.name.split(' ').pop();
 
-    this.els.hudMedkits.textContent = eng.inventory.consumables.medkit || 0;
-    this.els.hudGrenades.textContent = eng.inventory.consumables.grenade || 0;
-
-    const isNight = eng.isNightTime();
-    this.els.hudDaytime.textContent = `${isNight ? '🌙 Ночь' : '☀️ День'} ${eng.dayCount}`;
+    // Счётчики расходников и день/ночь живут на 3D-кнопках и мини-карте —
+    // их обновляет Game3D. Пишем, только если элемент ещё существует.
+    if (this.els.hudMedkits) this.els.hudMedkits.textContent = eng.inventory.consumables.medkit || 0;
+    if (this.els.hudGrenades) this.els.hudGrenades.textContent = eng.inventory.consumables.grenade || 0;
 
     if (eng.settings.showFps) {
       this.els.hudFps.classList.remove('hidden');
@@ -394,9 +391,10 @@ export class UIManager {
     const s1 = eng.skills.slash_wave;
     const s2 = eng.skills.magic_nova;
     const s3 = eng.skills.adrenaline;
-    this.els.cdSkill1.textContent = s1.level <= 0 ? '🔒' : s1.cd > 0 ? Math.ceil(s1.cd) : '';
-    this.els.cdSkill2.textContent = s2.level <= 0 ? '🔒' : s2.cd > 0 ? Math.ceil(s2.cd) : '';
-    this.els.cdSkill3.textContent = s3.level <= 0 ? '🔒' : s3.cd > 0 ? Math.ceil(s3.cd) : '';
+    // Кулдауны навыков рисует Game3D на 9 кнопках #hud3d; 2D-кнопок больше нет.
+    if (this.els.cdSkill1) this.els.cdSkill1.textContent = s1.level <= 0 ? '🔒' : s1.cd > 0 ? Math.ceil(s1.cd) : '';
+    if (this.els.cdSkill2) this.els.cdSkill2.textContent = s2.level <= 0 ? '🔒' : s2.cd > 0 ? Math.ceil(s2.cd) : '';
+    if (this.els.cdSkill3) this.els.cdSkill3.textContent = s3.level <= 0 ? '🔒' : s3.cd > 0 ? Math.ceil(s3.cd) : '';
     const s4 = eng.skills.fire_strike, s5 = eng.skills.ice_blast, s6 = eng.skills.shadow_teleport;
     if (this.els.cdSkill4) this.els.cdSkill4.textContent = !s4 || s4.level <= 0 ? '🔒' : s4.cd > 0 ? Math.ceil(s4.cd) : '';
     if (this.els.cdSkill5) this.els.cdSkill5.textContent = !s5 || s5.level <= 0 ? '🔒' : s5.cd > 0 ? Math.ceil(s5.cd) : '';
@@ -441,13 +439,16 @@ export class UIManager {
       this.els.bossBanner.classList.add('hidden');
     }
 
-    // Кнопка взаимодействия
+    // Кнопка взаимодействия: в 3D её рисует баннер #btn3d-interact-main,
+    // 2D-кнопки #btn-interact больше нет.
     const inter = eng.getNearbyInteractable();
-    if (inter) {
-      this.els.btnInteract.classList.remove('hidden');
-      this.els.btnInteract.textContent = inter.label;
-    } else {
-      this.els.btnInteract.classList.add('hidden');
+    if (this.els.btnInteract) {
+      if (inter) {
+        this.els.btnInteract.classList.remove('hidden');
+        this.els.btnInteract.textContent = inter.label;
+      } else {
+        this.els.btnInteract.classList.add('hidden');
+      }
     }
 
     // Комбо: в 2D — плашка слева, в 3D — часть боевой области.
@@ -1125,21 +1126,21 @@ export class UIManager {
       const css = cssSizeOf(cv, 520, 520);
       const dens = overlayDensity(this.engine.settings.quality3d || 'high', 1);
       sizeCanvasForDpr(cv, Math.min(css.width, 520), Math.min(css.height, 520), dens);
-      const prev = this.renderer.minimapCanvas;
-      const prevCtx = this.renderer.mmCtx;
+      const prev = this.minimap.canvas;
+      const prevCtx = this.minimap.ctx;
       const mapCtx = cv.getContext('2d');
       // Нет 2D-контекста (лимит канвасов на телефоне) — карта останется пустой,
       // но меню продолжит работать.
       if (mapCtx) {
-        const prevDpr = this.renderer.minimapDpr;
-        this.renderer.minimapCanvas = cv;
-        this.renderer.mmCtx = mapCtx;
-        this.renderer.minimapDpr = dens;
-        this.renderer.renderMinimap(eng);
+        const prevDpr = this.minimap.dpr;
+        this.minimap.canvas = cv;
+        this.minimap.ctx = mapCtx;
+        this.minimap.dpr = dens;
+        renderMinimap(eng, this.minimap);
         mapCtx.setTransform(1, 0, 0, 1, 0, 0);
-        this.renderer.minimapCanvas = prev;
-        this.renderer.mmCtx = prevCtx;
-        this.renderer.minimapDpr = prevDpr;
+        this.minimap.canvas = prev;
+        this.minimap.ctx = prevCtx;
+        this.minimap.dpr = prevDpr;
       }
     }
 
@@ -1324,8 +1325,8 @@ export class UIManager {
         </div>
 
         <div class="item-card">
-          <div class="card-title">📱 Качество 2D-рендера</div>
-          <div class="card-desc">Используется на устройствах без WebGL и для мини-карты.</div>
+          <div class="card-title">📱 Плотность эффектов</div>
+          <div class="card-desc">Сколько частиц и врагов держать в памяти. «Низкое» — для слабых телефонов.</div>
           <div class="card-actions">
             <button class="action-btn ${s.quality === 'low' ? 'gold' : ''}" data-q="low">Низкое</button>
             <button class="action-btn ${s.quality === 'medium' ? 'gold' : ''}" data-q="medium">Среднее</button>
@@ -1390,7 +1391,6 @@ export class UIManager {
 
     body.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => {
       s.quality = b.dataset.q;
-      this.renderer.resize(s.quality);
       eng.saveGame(true);
       this.renderModalTab();
     }));

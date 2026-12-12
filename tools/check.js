@@ -41,17 +41,17 @@ console.log('=== Проверка VEXMORA 3D — ГЛОБАЛЬНОЕ 3D-ОБН�
 assert.equal(GAME_TITLE, 'VEXMORA');
 assert.ok(/3D/i.test(UPDATE_ANNOUNCEMENT.title), 'Анонс обновления должен описывать 3D-обновление');
 
-test('1. Все прозрачные пиксель-арт PNG и спрайт-листы существуют и валидны (108+ файлов)', () => {
-  const spritesJs = fs.readFileSync(path.join(rootDir, 'www/js/sprites.js'), 'utf8');
-  const matches = [...spritesJs.matchAll(/'(assets\/sprites\/[^']+\.png)'/g)].map(m => m[1]);
-  assert.ok(matches.length >= 85, `Должно быть минимум 85 отдельных спрайтов в рендерере, найдено: ${matches.length}`);
-
-  // Иконки всего арсенала и предметов из data.js тоже должны существовать
-  const iconPaths = new Set(matches);
+test('1. Иконки арсенала и предметов существуют и валидны (RGBA, без 2D-спрайтов)', () => {
+  // 2D-рендерер (sprites.js) и его спрайты тайлов/персонажей удалены вместе
+  // с 2D-игрой. Остались только иконки HUD: оружие и предметы.
+  const iconPaths = new Set();
   for (const w of Object.values(WEAPONS)) iconPaths.add(w.icon);
   for (const it of Object.values(ITEMS)) iconPaths.add(it.icon);
+  assert.ok(iconPaths.size >= 35, `Должно быть 35+ иконок, найдено: ${iconPaths.size}`);
 
   for (const rel of iconPaths) {
+    assert.ok(!rel.includes('sprites/tiles') && !rel.includes('sprites/characters'),
+      `Ссылка на удалённый 2D-спрайт: ${rel}`);
     const full = path.join(rootDir, 'www', rel);
     assert.ok(fs.existsSync(full), `Отсутствует PNG-файл: ${rel}`);
     const buf = fs.readFileSync(full);
@@ -66,10 +66,14 @@ test('1. Все прозрачные пиксель-арт PNG и спрайт-�
     assert.ok(width >= 16 && height >= 16, `${rel} некорректный размер ${width}x${height}`);
   }
 
+  // В assets/sprites остались только рабочие папки иконок.
+  const dirs = fs.readdirSync(path.join(rootDir, 'www/assets/sprites'), { withFileTypes: true })
+    .filter(d => d.isDirectory()).map(d => d.name).sort();
+  assert.deepEqual(dirs, ['items', 'weapons'], `Лишние папки 2D-спрайтов: ${dirs.join(', ')}`);
   const totalFiles = [];
   const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const fp = path.join(d, f.name); if (f.isDirectory()) walk(fp); else totalFiles.push(fp); } };
   walk(path.join(rootDir, 'www/assets/sprites'));
-  assert.ok(totalFiles.length >= 100, `Всего спрайтов должно быть 100+, найдено ${totalFiles.length}`);
+  assert.ok(totalFiles.length >= 35, `Всего иконок должно быть 35+, найдено ${totalFiles.length}`);
 });
 
 test('2. Мир: биомы, здания, транспорт, NPC базы, боссы, спасения, спецконтейнеры', () => {
@@ -968,9 +972,12 @@ test('25. 3D-ИНТЕРФЕЙС: разметка и стили 3D-режима 
   for (const stale of ['@media (max-width: 900px)', '@media (max-width: 700px)', '@media (max-height: 430px)', '@media (max-height: 360px)']) {
     assert.ok(!css.includes(stale), `Устаревший медиа-дубль ${stale} не должен возвращаться (перебивал позиционирование)`);
   }
-  // 2D-слой управления остаётся для устройств без WebGL
-  assert.ok(html.includes('id="joystick-zone"') && html.includes('id="btn-attack"'),
-    'Классический 2D-слой управления должен сохраниться как резервный');
+  // 2D-игра удалена: ни 2D-канваса, ни 2D-слоя управления в разметке нет
+  for (const gone of ['id="game-canvas"', 'id="joystick-zone"', 'id="btn-attack"', 'id="btn-fallback-2d"', 'id="minimap-canvas"']) {
+    assert.ok(!html.includes(gone), `2D-элемент ${gone} должен быть удалён`);
+  }
+  assert.ok(!fs.existsSync(path.join(rootDir, 'www/js/sprites.js')), '2D-рендерер sprites.js должен быть удалён');
+  assert.ok(fs.existsSync(path.join(rootDir, 'www/js/minimap.js')), 'Мини-карта должна жить в отдельном модуле minimap.js');
   // Раскладка 3D-HUD: мини-карта справа не должна перекрываться панелями и меню
   // Стартовый экран: доска «Что нового» не должна закрывать кнопку «Играть»
   assert.ok(css.includes('.overlay-screen {') && /overflow-y: auto/.test(css.slice(css.indexOf('.overlay-screen {'), css.indexOf('.overlay-screen {') + 400)),
@@ -1174,11 +1181,11 @@ test('32. КОМПАКТНЫЙ HUD: кнопки уменьшены, не нае
   assert.ok(/:root \{[^}]*--hud-u:\s*[\d.]+vh/.test(rules), 'Единый масштаб HUD считается от высоты экрана');
   assert.ok(/:root \{[^}]*--safe-b:/.test(rules), 'Safe-area доступна всем слоям интерфейса');
   assert.ok(/env\(safe-area-inset-bottom\)/.test(rules), 'Учитывается нижняя навигационная панель Android');
-  // Кнопка взаимодействия больше не висит поверх интерфейса
-  assert.ok(/body\.mode3d \.interact-btn \{ display: none !important; \}/.test(rules),
-    'Плавающая кнопка взаимодействия в 3D скрыта (была поверх разделов)');
+  // Кнопка взаимодействия больше не висит поверх интерфейса: 2D-кнопки нет вовсе
+  assert.ok(!fs.readFileSync(path.join(rootDir, 'www/index.html'), 'utf8').includes('id="btn-interact"'),
+    'Плавающая 2D-кнопка взаимодействия удалена');
+  assert.ok(!/\.interact-btn/.test(rules), 'И её стили удалены — взаимодействие только в 3D-баннере');
   assert.ok(/\.a3d-interact-banner \{/.test(rules), 'Баннер взаимодействия — часть боевой области');
-  assert.ok(!/body\.mode3d \.interact-btn \{[^}]*top: 46%/.test(rules), 'Нет позиционирования кнопки на 46% высоты');
   // Ни у одного блока HUD не осталось жёстких top/right в пикселях
   for (const sel of ['.hud3d-menu', '.minimap3d-wrap', '.stick3d-zone', '.hud3d-right-bottom']) {
     const re = new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{[^}]*\\n\\s*(top|right):\\s*\\d');

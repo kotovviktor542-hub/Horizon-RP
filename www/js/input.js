@@ -157,27 +157,9 @@ export class InputController {
   }
 
   bindActionButtons() {
-    const atkBtn = document.getElementById('btn-attack');
-    this.bindHoldButton(
-      atkBtn,
-      () => { this.attackHeld = true; this.cb.onAttack?.(); },
-      () => { this.attackHeld = false; }
-    );
-
-    this.bindTapButton('btn-jump', () => this.cb.onJump?.());
-    this.bindTapButton('btn-dash', () => this.cb.onDash?.());
-    this.bindTapButton('btn-grenade', () => this.cb.onGrenade?.());
-    this.bindTapButton('btn-reload', () => this.cb.onReload?.());
-    this.bindTapButton('btn-heal', () => this.cb.onQuickHeal?.());
-    this.bindTapButton('btn-interact', () => this.cb.onInteract?.());
-    this.bindTapButton('hud-weapon-switch', () => this.cb.onCycleWeapon?.());
-    this.bindTapButton('btn-skill-1', () => this.cb.onSkill?.('slash_wave'));
-    this.bindTapButton('btn-skill-2', () => this.cb.onSkill?.('magic_nova'));
-    this.bindTapButton('btn-skill-3', () => this.cb.onSkill?.('adrenaline'));
-    this.bindTapButton('btn-skill-4', () => this.cb.onSkill?.('fire_strike'));
-    this.bindTapButton('btn-skill-5', () => this.cb.onSkill?.('ice_blast'));
-    this.bindTapButton('btn-skill-6', () => this.cb.onSkill?.('shadow_teleport'));
-
+    // 2D-кнопки (#btn-attack, #btn-jump, навыки 1–6) удалены вместе с 2D-игрой:
+    // в 3D те же действия вызывают кнопки #hud3d, привязанные ниже.
+    //
     // ── Кнопки 3D-режима (тот же движок, другой интерфейс) ──
     this.bindHoldButton(
       document.getElementById('btn3d-attack'),
